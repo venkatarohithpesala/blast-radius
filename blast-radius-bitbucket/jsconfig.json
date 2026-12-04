@@ -13,6 +13,6 @@
     // Don't type-check JavaScript inside node_modules; only our own code.
     "maxNodeModuleJsDepth": 0
   },
-  // Files that opt in with "// @ts-check" are checked strictly.
-  "include": ["src/contract/**/*.js"]
+  // All app code is checked strictly.
+  "include": ["src/**/*.js"]
 }

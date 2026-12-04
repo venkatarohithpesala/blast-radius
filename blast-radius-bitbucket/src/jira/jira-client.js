@@ -1,0 +1,150 @@
+// @ts-check
+/**
+ * Sending breaking changes to the Blast Radius Jira app and reading its verdict.
+ *
+ * Web trigger URLs are public, so every request is signed:
+ *   x-blast-timestamp: unix seconds
+ *   x-blast-signature: hex HMAC-SHA256 of "<timestamp>.<body>" with the shared secret
+ * The Jira app rejects requests with a bad signature or older than 5 minutes.
+ */
+import crypto from 'node:crypto';
+
+/** Give up on Jira after this long, so the merge check never hangs. */
+const DEFAULT_TIMEOUT_MS = 10_000;
+
+/** Never send more than this many breaking changes in one request. */
+export const MAX_CHANGES_PER_REQUEST = 100;
+
+export class JiraClientError extends Error {
+  /**
+   * @param {'unreachable'|'timeout'|'http_error'|'bad_reply'} reason
+   * @param {string} message
+   * @param {number} [status]
+   */
+  constructor(reason, message, status) {
+    super(message);
+    this.name = 'JiraClientError';
+    this.reason = reason;
+    this.status = status;
+  }
+}
+
+/**
+ * The HMAC signature for a request body.
+ * @param {string} body
+ * @param {string} timestamp  Unix seconds, as a string.
+ * @param {string} secret
+ */
+export function signRequest(body, timestamp, secret) {
+  return crypto.createHmac('sha256', secret).update(`${timestamp}.${body}`).digest('hex');
+}
+
+/**
+ * @typedef {Object} JiraVerdict
+ * @property {'blocked'|'passed'} verdict
+ * @property {string} message
+ * @property {string[]} affectedTeams
+ */
+
+/**
+ * @typedef {(url: string, init: { method: string, headers: Record<string, string>, body: string }) =>
+ *   Promise<{ ok: boolean, status: number, text(): Promise<string> }>} FetchFn
+ */
+
+/**
+ * @param {Object} options
+ * @param {string} options.url        The Jira app's web trigger URL.
+ * @param {string} options.secret     The shared signing secret.
+ * @param {FetchFn} options.fetch     Forge's fetch in production; a fake in tests.
+ * @param {() => number} [options.now]  Clock in milliseconds (injectable for tests).
+ * @param {number} [options.timeoutMs]
+ */
+export function createJiraClient({ url, secret, fetch, now = Date.now, timeoutMs = DEFAULT_TIMEOUT_MS }) {
+  return {
+    /**
+     * Send the PR's breaking changes; resolve with Jira's verdict.
+     * @param {Record<string, unknown>} payload  Must be JSON-serialisable.
+     * @returns {Promise<JiraVerdict>}
+     */
+    async reportBreakingChanges(payload) {
+      const body = JSON.stringify(payload);
+      const timestamp = Math.floor(now() / 1000).toString();
+
+      let response;
+      try {
+        response = await withTimeout(
+          fetch(url, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'x-blast-timestamp': timestamp,
+              'x-blast-signature': signRequest(body, timestamp, secret),
+            },
+            body,
+          }),
+          timeoutMs,
+        );
+      } catch (error) {
+        if (error instanceof JiraClientError) throw error;
+        // Only the error's type name: network error texts can contain the
+        // web trigger URL, which is a secret and must never reach the logs.
+        throw new JiraClientError('unreachable', `Could not reach the Jira app (${errorName(error)})`);
+      }
+
+      const text = await response.text();
+      if (!response.ok) {
+        throw new JiraClientError('http_error', `The Jira app replied ${response.status}`, response.status);
+      }
+      return parseVerdict(text);
+    },
+  };
+}
+
+/**
+ * Check that Jira's reply has the shape we expect, so a bad reply can never
+ * be mistaken for a pass.
+ * @param {string} text
+ * @returns {JiraVerdict}
+ */
+export function parseVerdict(text) {
+  let data;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    throw new JiraClientError('bad_reply', 'The Jira app replied with invalid JSON');
+  }
+  if (data === null || typeof data !== 'object') {
+    throw new JiraClientError('bad_reply', 'The Jira app replied with an unexpected format');
+  }
+  if (data.verdict !== 'blocked' && data.verdict !== 'passed') {
+    throw new JiraClientError('bad_reply', 'The Jira app replied without a valid verdict');
+  }
+  return {
+    verdict: data.verdict,
+    message: typeof data.message === 'string' ? data.message : '',
+    affectedTeams: Array.isArray(data.affectedTeams)
+      ? data.affectedTeams.filter((/** @type {unknown} */ team) => typeof team === 'string')
+      : [],
+  };
+}
+
+/**
+ * Reject if `promise` takes longer than `ms`.
+ * @template T
+ * @param {Promise<T>} promise
+ * @param {number} ms
+ * @returns {Promise<T>}
+ */
+function withTimeout(promise, ms) {
+  /** @type {ReturnType<typeof setTimeout> | undefined} */
+  let timer;
+  const timeout = new Promise((_resolve, reject) => {
+    timer = setTimeout(() => reject(new JiraClientError('timeout', `The Jira app did not reply within ${ms / 1000} s`)), ms);
+  });
+  return /** @type {Promise<T>} */ (Promise.race([promise, timeout])).finally(() => clearTimeout(timer));
+}
+
+/** @param {unknown} error */
+function errorName(error) {
+  return error instanceof Error ? error.name : typeof error;
+}

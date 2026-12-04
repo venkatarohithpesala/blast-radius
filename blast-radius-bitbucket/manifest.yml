@@ -4,7 +4,7 @@ permissions:
   external:
     fetch:
       backend:
-        - 'https://f2173f04-4b57-4019-b4eb-348a19b3f77f.webtrigger.atlassian.app'   
+        - address: https://f2173f04-4b57-4019-b4eb-348a19b3f77f.webtrigger.atlassian.app
 modules:
   bitbucket:mergeCheck:
     - key: blast-radius-bitbucket-merge-check

@@ -1,68 +1,49 @@
-import crypto from 'node:crypto';
-import { fetch } from '@forge/api';
+/**
+ * Forge entry point for the Blast Radius merge check (manifest: handler index.run).
+ *
+ * This file only connects real Forge services to the tested logic in
+ * ./merge-check.js. Keep it small: anything with logic belongs elsewhere.
+ *
+ * Configuration (encrypted Forge variables, set with `forge variables set --encrypt`):
+ *   BLAST_TRIGGER_URL    The Jira app's web trigger URL.
+ *   BLAST_SHARED_SECRET  Secret shared with the Jira app, used to sign requests.
+ */
+import api, { fetch, assumeTrustedRoute } from '@forge/api';
 
-function sign(body, timestamp, secret) {
-  return crypto
-    .createHmac('sha256', secret)
-    .update(`${timestamp}.${body}`)
-    .digest('hex');
-}
+import { createBitbucketClient } from './bitbucket/bitbucket-client.js';
+import { createJiraClient } from './jira/jira-client.js';
+import { createMergeCheck } from './merge-check.js';
 
+/**
+ * Logs one JSON line per event so `forge logs` is easy to search.
+ * @param {'log'|'warn'|'error'} level
+ */
+const logAt =
+  (level) =>
+  /** @param {string} event @param {Record<string, unknown>} [fields] */
+  (event, fields = {}) =>
+    console[level](JSON.stringify({ event, ...fields }));
+const logger = { info: logAt('log'), warn: logAt('warn'), error: logAt('error') };
+
+/**
+ * Bitbucket calls are made as the app (not as a user): merge checks run on
+ * pushes, when there's no user session. The client encodes every value it puts
+ * into a path, which is why assumeTrustedRoute is safe here.
+ */
+const bitbucket = createBitbucketClient((path, init) =>
+  api.asApp().requestBitbucket(assumeTrustedRoute(path), init),
+);
+
+/**
+ * Called by Bitbucket for each merge check run.
+ * @param {unknown} event  See src/merge-check-event.js for its shape.
+ */
 export const run = async (event) => {
-  // Logged so we can see exactly what Bitbucket sends us (no secrets in here).
-  console.log('Merge check event', JSON.stringify(event));
-
+  // Read config on each run: Forge variables only change after a deploy,
+  // but reading here keeps the module free of start-up side effects.
   const url = process.env.BLAST_TRIGGER_URL;
   const secret = process.env.BLAST_SHARED_SECRET;
+  const jira = url && secret ? createJiraClient({ url, secret, fetch }) : null;
 
-  if (!url || !secret) {
-    console.error('BLAST_TRIGGER_URL or BLAST_SHARED_SECRET is not set');
-    return {
-      success: false,
-      message: 'Blast Radius is not set up yet. Ask an admin to configure it.',
-    };
-  }
-
-  const body = JSON.stringify({
-    repository: event.repository?.uuid ?? 'unknown',
-    pullRequestId: event.pullrequest?.id,
-  });
-  const timestamp = Math.floor(Date.now() / 1000).toString();
-
-  try {
-    const response = await fetch(url, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-blast-timestamp': timestamp,
-        'x-blast-signature': sign(body, timestamp, secret),
-      },
-      body,
-    });
-    const text = await response.text();
-
-    if (!response.ok) {
-      console.error('Jira app returned an error', response.status, text);
-      return {
-        success: false,
-        message: `Blast Radius could not check this change (Jira replied ${response.status}).`,
-      };
-    }
-
-    const result = JSON.parse(text);
-    const teams = Array.isArray(result.affectedTeams)
-      ? result.affectedTeams.join(', ')
-      : 'none';
-
-    if (result.verdict === 'blocked') {
-      return { success: false, message: `${result.message} Affected teams: ${teams}.` };
-    }
-    return { success: true, message: result.message ?? 'No breaking changes found.' };
-  } catch (error) {
-    console.error('Could not reach the Jira app', error);
-    return {
-      success: false,
-      message: 'Blast Radius could not reach Jira. Please re-run the check.',
-    };
-  }
+  return createMergeCheck({ bitbucket, jira, logger })(event);
 };

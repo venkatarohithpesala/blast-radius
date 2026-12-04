@@ -1,0 +1,92 @@
+// @ts-check
+/**
+ * The merge check itself: event in → { success, message } out.
+ *
+ * All outside services (Bitbucket, Jira, config, logging) are passed in, so
+ * the whole flow is unit tested with fakes. src/index.js wires in the real
+ * Forge versions.
+ */
+import { readMergeCheckEvent } from './merge-check-event.js';
+import { analysePullRequest } from './analyse-pull-request.js';
+import { buildCheckResult, buildErrorResult } from './merge-check-result.js';
+import { MAX_CHANGES_PER_REQUEST } from './jira/jira-client.js';
+
+/** @typedef {import('./merge-check-result.js').MergeCheckResult} MergeCheckResult */
+/** @typedef {import('./analyse-pull-request.js').BitbucketClient} BitbucketClient */
+/** @typedef {ReturnType<typeof import('./jira/jira-client.js').createJiraClient>} JiraClient */
+
+/**
+ * Structured logger: one JSON object per line, easy to search in `forge logs`.
+ * Never pass secrets or URLs to it.
+ * @typedef {{
+ *   info(event: string, fields?: Record<string, unknown>): void,
+ *   warn(event: string, fields?: Record<string, unknown>): void,
+ *   error(event: string, fields?: Record<string, unknown>): void,
+ * }} Logger
+ */
+
+/**
+ * @typedef {Object} MergeCheckDependencies
+ * @property {BitbucketClient} bitbucket
+ * @property {JiraClient | null} jira   null when the app isn't configured.
+ * @property {Logger} logger
+ */
+
+/**
+ * @param {MergeCheckDependencies} deps
+ * @returns {(event: unknown) => Promise<MergeCheckResult>}
+ */
+export function createMergeCheck({ bitbucket, jira, logger }) {
+  return async function runMergeCheck(event) {
+    const target = readMergeCheckEvent(event);
+    if (!target) {
+      logger.error('merge_check.invalid_event');
+      return { success: false, message: 'Blast Radius received an unexpected event from Bitbucket. Re-run the check.' };
+    }
+    const ids = { repository: target.repository, pullRequestId: target.pullRequestId, trigger: target.trigger };
+
+    if (!jira) {
+      logger.error('merge_check.not_configured', ids);
+      return { success: false, message: 'Blast Radius is not set up yet. Ask an admin to configure it.' };
+    }
+
+    try {
+      const ref = { workspace: target.workspace, repository: target.repository };
+      const analysis = await analysePullRequest(bitbucket, ref, target.pullRequestId);
+      logger.info('merge_check.analysed', {
+        ...ids,
+        contracts: analysis.contracts.map((contract) => `${contract.file} (${contract.status})`),
+        breakingChanges: analysis.breakingChanges.length,
+        problems: analysis.problems.length,
+      });
+
+      // Only ask Jira when there's something to decide.
+      const needsVerdict = analysis.problems.length === 0 && analysis.breakingChanges.length > 0;
+      const verdict = needsVerdict
+        ? await jira.reportBreakingChanges({
+            schemaVersion: 1,
+            workspace: target.workspace,
+            repository: target.repository,
+            pullRequestId: target.pullRequestId,
+            pullRequestTitle: analysis.pullRequest.title,
+            sourceCommit: analysis.pullRequest.sourceCommit,
+            destinationBranch: analysis.pullRequest.destinationBranch,
+            contracts: analysis.contracts,
+            breakingChanges: analysis.breakingChanges.slice(0, MAX_CHANGES_PER_REQUEST),
+            totalBreakingChanges: analysis.breakingChanges.length,
+          })
+        : null;
+
+      const result = buildCheckResult(analysis, verdict);
+      logger.info('merge_check.result', { ...ids, success: result.success, verdict: verdict?.verdict ?? null });
+      return result;
+    } catch (error) {
+      logger.error('merge_check.failed', {
+        ...ids,
+        errorName: error instanceof Error ? error.name : typeof error,
+        errorMessage: error instanceof Error ? error.message : String(error),
+      });
+      return buildErrorResult(error);
+    }
+  };
+}
