@@ -22,6 +22,7 @@
   },
   "dependencies": {
     "@forge/bridge": "7.4.0-next.4",
+    "@forge/kvs": "^2.1.3",
     "@forge/react": "12.6.0-next.2",
     "@forge/resolver": "2.0.2",
     "react": "^18.2.0",

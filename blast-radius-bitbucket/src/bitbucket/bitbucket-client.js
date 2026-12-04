@@ -52,6 +52,9 @@ export class BitbucketApiError extends Error {
  * @property {string} sourceCommit       Latest commit on the PR branch.
  * @property {string} destinationCommit  Latest commit on the target branch (e.g. main).
  * @property {string} destinationBranch
+ * @property {string} sourceBranch       e.g. "PAY-12-remove-refund-reason".
+ * @property {string} repositoryName     "workspace/repo", e.g. "vr-codegeist/payments-api".
+ *                                       The Jira app's registry identifies APIs by this name.
  */
 
 /**
@@ -102,12 +105,18 @@ export function createBitbucketClient(request) {
       if (typeof sourceCommit !== 'string' || typeof destinationCommit !== 'string') {
         throw new BitbucketApiError(0, 'The pull request has no source or destination commit');
       }
+      const repositoryName = data?.destination?.repository?.full_name;
+      if (typeof repositoryName !== 'string' || !repositoryName.includes('/')) {
+        throw new BitbucketApiError(0, 'The pull request has no repository name');
+      }
       return {
         id: Number(data.id),
         title: typeof data.title === 'string' ? data.title : '',
         sourceCommit,
         destinationCommit,
         destinationBranch: data?.destination?.branch?.name ?? '',
+        sourceBranch: data?.source?.branch?.name ?? '',
+        repositoryName,
       };
     },
 

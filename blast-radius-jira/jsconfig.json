@@ -14,5 +14,5 @@
     "maxNodeModuleJsDepth": 0
   },
   // Backend logic is checked strictly. The UI (src/frontend) is added when it is rebuilt in step 3d.
-  "include": ["src/domain/**/*.js"]
+  "include": ["src/domain/**/*.js", "src/storage/**/*.js", "src/webtrigger/**/*.js", "src/ingest.js"]
 }

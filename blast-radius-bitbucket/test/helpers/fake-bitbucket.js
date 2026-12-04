@@ -52,8 +52,12 @@ export function createFakeBitbucket({
       return reply(200, {
         id: Number(match[1]),
         title: 'Remove refund reason',
-        source: { commit: { hash: source } },
-        destination: { commit: { hash: destination }, branch: { name: 'main' } },
+        source: { commit: { hash: source }, branch: { name: 'remove-refund-reason' } },
+        destination: {
+          commit: { hash: destination },
+          branch: { name: 'main' },
+          repository: { full_name: 'vr-codegeist/payments-api', uuid: REPOSITORY },
+        },
       });
     }
     if ((match = rest.match(/^\/merge-base\/([^/]+)$/))) {

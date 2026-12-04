@@ -87,6 +87,8 @@ describe('merge check', () => {
     const { payload, headers } = jiraRequests[0];
     assert.equal(payload.schemaVersion, 1);
     assert.equal(payload.repository, REPOSITORY);
+    assert.equal(payload.repositoryName, 'vr-codegeist/payments-api');
+    assert.equal(payload.sourceBranch, 'remove-refund-reason');
     assert.equal(payload.pullRequestId, 1);
     assert.equal(payload.totalBreakingChanges, 4);
     assert.deepEqual(Object.keys(payload.breakingChanges[0]).sort(), ['contractFile', 'detail', 'kind', 'method', 'path']);

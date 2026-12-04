@@ -1,0 +1,115 @@
+/**
+ * End-to-end test across BOTH apps, with no network:
+ *
+ *   fake Bitbucket API → real Bitbucket merge check → signed request
+ *     → real Jira web trigger (in-memory storage) → verdict → message on the PR
+ *
+ * This catches the two apps drifting apart (e.g. Bitbucket sending a field
+ * the Jira app rejects), which unit tests in each app alone can't.
+ * Run with:  npm test   (needs `npm install` in blast-radius-bitbucket too)
+ */
+import { test, describe } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+
+// The Bitbucket app's real code and its fake Bitbucket API.
+import { createMergeCheck } from '../../blast-radius-bitbucket/src/merge-check.js';
+import { createBitbucketClient } from '../../blast-radius-bitbucket/src/bitbucket/bitbucket-client.js';
+import { createJiraClient } from '../../blast-radius-bitbucket/src/jira/jira-client.js';
+import { createFakeBitbucket, WORKSPACE, REPOSITORY } from '../../blast-radius-bitbucket/test/helpers/fake-bitbucket.js';
+
+// The Jira app's real code.
+import { createIngestHandler } from '../src/webtrigger/handle-ingest.js';
+import { createStores, REGISTRY_KEY } from '../src/storage/stores.js';
+import { acknowledge, withIssueKey } from '../src/domain/pr-record.js';
+import { createMemoryKv } from './helpers/memory-kv.js';
+import { demoRegistry, CHECKOUT_OWNER, LEDGER_OWNER } from './helpers/demo.js';
+
+const SECRET = 'shared-secret-for-tests';
+const silentLogger = { info() {}, warn() {}, error() {} };
+
+/** Real Bitbucket commit hashes are hexadecimal; the Jira app checks that. */
+const COMMITS = { base: 'c3d4e5f6a7b8', main: 'b2c3d4e5f6a7', head: 'a1b2c3d4e5f6' };
+
+const EVENT = {
+  workspace: { uuid: WORKSPACE },
+  repository: { uuid: REPOSITORY },
+  pullrequest: { id: 2 },
+  trigger: { type: 'on-code-pushed' },
+};
+
+const bitbucketFixture = (name) =>
+  readFileSync(new URL(`../../blast-radius-bitbucket/test/fixtures/${name}`, import.meta.url), 'utf8');
+
+/**
+ * Wire both apps together through an in-process "network".
+ * @param {{ jiraSecret?: string }} [options]  Give the Jira side a different secret to test mismatches.
+ */
+function connectApps({ jiraSecret = SECRET } = {}) {
+  const stores = createStores(createMemoryKv({ [REGISTRY_KEY]: demoRegistry() }));
+  const ingest = createIngestHandler({ secret: jiraSecret, stores, now: () => new Date(), logger: silentLogger });
+
+  // The Bitbucket app's fetch goes straight into the Jira web trigger handler,
+  // with headers shaped the way Forge delivers them (lower-case names, array values).
+  const fetch = async (_url, init) => {
+    const headers = Object.fromEntries(Object.entries(init.headers).map(([name, value]) => [name.toLowerCase(), [value]]));
+    const response = await ingest({ body: init.body, headers });
+    return { ok: response.statusCode < 300, status: response.statusCode, text: async () => response.body };
+  };
+
+  const bitbucket = createFakeBitbucket({
+    source: COMMITS.head,
+    destination: COMMITS.main,
+    mergeBase: COMMITS.base,
+    commits: {
+      [COMMITS.base]: { 'openapi.yaml': bitbucketFixture('payments-before.yaml') },
+      [COMMITS.head]: { 'openapi.yaml': bitbucketFixture('payments-after.yaml') },
+    },
+    diffstat: [{ status: 'modified', old: 'openapi.yaml', new: 'openapi.yaml' }],
+  });
+
+  const mergeCheck = createMergeCheck({
+    bitbucket: createBitbucketClient(bitbucket.request),
+    jira: createJiraClient({ url: 'https://jira.example/trigger', secret: SECRET, fetch }),
+    logger: silentLogger,
+  });
+  return { mergeCheck, stores };
+}
+
+describe('Bitbucket app ↔ Jira app', () => {
+  test('the demo PR is blocked with the real teams, then passes once both owners acknowledge', async () => {
+    const { mergeCheck, stores } = connectApps();
+
+    // 1. First check: blocked, naming the real affected teams from the registry.
+    const first = await mergeCheck(EVENT);
+    assert.equal(first.success, false, first.message);
+    assert.match(first.message, /^4 breaking changes in openapi\.yaml: /);
+    assert.match(first.message, /Affected teams: Checkout, Ledger\. Waiting for acknowledgement from Checkout, Ledger\.$/);
+
+    // 2. Work items get created (step 3c) and both owners acknowledge (step 3d).
+    const now = new Date();
+    let record = await stores.getRecord(REPOSITORY, 2);
+    assert.ok(record);
+    assert.equal(record.repositoryName, 'vr-codegeist/payments-api');
+    assert.equal(record.sourceBranch, 'remove-refund-reason');
+    record = withIssueKey(withIssueKey(record, 'checkout', 'CHK-1', now), 'ledger', 'LED-1', now);
+    for (const [team, owner] of [['checkout', CHECKOUT_OWNER], ['ledger', LEDGER_OWNER]]) {
+      const result = acknowledge(record, team, owner, now);
+      assert.ok(result.record, result.error ?? '');
+      record = result.record;
+    }
+    await stores.saveRecord(record);
+
+    // 3. The check runs again: it passes.
+    const second = await mergeCheck(EVENT);
+    assert.equal(second.success, true, second.message);
+    assert.match(second.message, /All affected teams acknowledged: Checkout \(CHK-1\), Ledger \(LED-1\)\.$/);
+  });
+
+  test('a wrong shared secret fails the check closed with a clear hint', async () => {
+    const { mergeCheck } = connectApps({ jiraSecret: 'a-different-secret' });
+    const result = await mergeCheck(EVENT);
+    assert.equal(result.success, false);
+    assert.match(result.message, /same shared secret/);
+  });
+});

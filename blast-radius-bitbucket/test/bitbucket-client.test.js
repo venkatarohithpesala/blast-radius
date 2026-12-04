@@ -21,6 +21,8 @@ describe('getPullRequest', () => {
       sourceCommit: 'head111',
       destinationCommit: 'main222',
       destinationBranch: 'main',
+      sourceBranch: 'remove-refund-reason',
+      repositoryName: 'vr-codegeist/payments-api',
     });
     assert.match(fake.calls[0], /^\/2\.0\/repositories\/%7B7bff2d2a-[^/]+%7D\/%7Be6c572ff-[^/]+%7D\/pullrequests\/7$/);
   });
@@ -36,6 +38,12 @@ describe('getPullRequest', () => {
   test('fails when the reply has no commits', async () => {
     const request = async () => ({ ok: true, status: 200, text: async () => '{"id":1}' });
     await assert.rejects(createBitbucketClient(request).getPullRequest(ref, 1), BitbucketApiError);
+  });
+
+  test('fails when the reply has no repository name', async () => {
+    const reply = { id: 1, source: { commit: { hash: 'a' } }, destination: { commit: { hash: 'b' } } };
+    const request = async () => ({ ok: true, status: 200, text: async () => JSON.stringify(reply) });
+    await assert.rejects(createBitbucketClient(request).getPullRequest(ref, 1), /no repository name/);
   });
 
   test('fails on invalid JSON', async () => {
