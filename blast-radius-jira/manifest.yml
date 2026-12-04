@@ -1,0 +1,29 @@
+modules:
+  jira:issuePanel:
+    - key: blast-radius-jira-hello-world-issue-panel
+      resource: main
+      resolver:
+        function: resolver
+      render: native
+      title: blast-radius-jira
+      icon: https://developer.atlassian.com/platform/forge/images/icons/issue-panel-icon.svg
+  webtrigger:
+    - key: blast-ingest
+      function: ingest
+      urlFormat: v2
+      response:
+        type: dynamic
+  function:
+    - key: resolver
+      handler: index.handler
+    - key: ingest
+      handler: ingest.handler
+resources:
+  - key: main
+    path: src/frontend/index.jsx
+app:
+  runtime:
+    name: nodejs24.x
+    memoryMB: 256
+    architecture: arm64
+  id: ari:cloud:ecosystem::app/3679d6b1-9cc7-4d78-8288-187c260d1d20

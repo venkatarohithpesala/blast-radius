@@ -1,0 +1,24 @@
+permissions:
+  scopes:
+    - read:pullrequest:bitbucket
+  external:
+    fetch:
+      backend:
+        - 'https://f2173f04-4b57-4019-b4eb-348a19b3f77f.webtrigger.atlassian.app'   
+modules:
+  bitbucket:mergeCheck:
+    - key: blast-radius-bitbucket-merge-check
+      function: main
+      name: blast-radius-bitbucket
+      description: Checks pull requests for breaking API changes
+      triggers:
+        - on-code-pushed
+  function:
+    - key: main
+      handler: index.run
+app:
+  runtime:
+    name: nodejs24.x
+    memoryMB: 256
+    architecture: arm64
+  id: ari:cloud:ecosystem::app/6f010c71-f1ea-423f-ad71-10549abf011a

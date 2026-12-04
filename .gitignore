@@ -1,0 +1,16 @@
+# Dependencies
+node_modules/
+
+# Secrets and local settings (never commit)
+.env
+.env.*
+!.env.example
+
+# Local notes for the AI assistant
+CLAUDE.md
+.claude/
+
+# Logs and build output
+*.log
+dist/
+coverage/
