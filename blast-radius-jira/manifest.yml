@@ -7,6 +7,14 @@ modules:
       render: native
       title: blast-radius-jira
       icon: https://developer.atlassian.com/platform/forge/images/icons/issue-panel-icon.svg
+  # Jira settings → Apps → Blast Radius. Only Jira administrators can open it.
+  jira:adminPage:
+    - key: blast-radius-admin
+      resource: admin
+      resolver:
+        function: admin-resolver
+      render: native
+      title: Blast Radius
   webtrigger:
     - key: blast-ingest
       function: ingest
@@ -18,9 +26,17 @@ modules:
       handler: index.handler
     - key: ingest
       handler: ingest.handler
+    - key: admin-resolver
+      handler: admin.handler
 resources:
   - key: main
     path: src/frontend/index.jsx
+  - key: admin
+    path: src/frontend/admin.jsx
+permissions:
+  scopes:
+    # Forge key-value storage: the consumer registry and per-PR records.
+    - storage:app
 app:
   runtime:
     name: nodejs24.x
