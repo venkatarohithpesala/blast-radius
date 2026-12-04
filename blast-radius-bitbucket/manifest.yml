@@ -1,6 +1,7 @@
 permissions:
   scopes:
     - read:pullrequest:bitbucket
+    - read:repository:bitbucket
   external:
     fetch:
       backend:
