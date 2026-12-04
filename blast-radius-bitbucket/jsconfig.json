@@ -1,0 +1,18 @@
+{
+  // Type checking for plain JavaScript, using the JSDoc comments in the code.
+  // Run with: npm run typecheck   (VS Code also uses this file for hints)
+  "compilerOptions": {
+    "checkJs": true,
+    "noEmit": true,
+    "strict": true,
+    "target": "ES2023",
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "types": ["node"],
+    "skipLibCheck": true,
+    // Don't type-check JavaScript inside node_modules; only our own code.
+    "maxNodeModuleJsDepth": 0
+  },
+  // Files that opt in with "// @ts-check" are checked strictly.
+  "include": ["src/contract/**/*.js"]
+}
