@@ -1,20 +1,30 @@
 {
-  "name": "jira-issue-panel-ui-kit",
-  "version": "1.1.54-next.4",
-  "main": "index.js",
+  "name": "blast-radius-jira",
+  "version": "0.1.0",
+  "description": "Blast Radius for Jira: consumer registry, impact engine, migration work items and acknowledgements for breaking API contract changes.",
   "license": "MIT",
   "private": true,
+  "engines": {
+    "node": ">=24"
+  },
   "scripts": {
-    "lint": "eslint src/**/*"
+    "test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test \"test/**/*.test.js\"",
+    "coverage": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test --experimental-test-coverage --test-coverage-include=src/** \"test/**/*.test.js\"",
+    "typecheck": "tsc --project jsconfig.json",
+    "lint": "eslint src/**/*",
+    "check": "npm run lint && npm run typecheck && npm test"
   },
   "devDependencies": {
+    "@types/node": "^24.19.4",
     "eslint": "^8.56.0",
-    "eslint-plugin-react-hooks": "^4.6.0"
+    "eslint-plugin-react-hooks": "^4.6.0",
+    "typescript": "^5.9.3"
   },
   "dependencies": {
     "@forge/bridge": "7.4.0-next.4",
     "@forge/react": "12.6.0-next.2",
     "@forge/resolver": "2.0.2",
-    "react": "^18.2.0"
+    "react": "^18.2.0",
+    "yaml": "^2.9.1"
   }
 }

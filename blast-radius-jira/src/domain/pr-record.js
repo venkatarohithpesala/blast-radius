@@ -1,0 +1,240 @@
+// @ts-check
+/**
+ * The PR record: everything Blast Radius remembers about one pull request.
+ *
+ *   - which teams are affected and by which changes,
+ *   - the migration work item created for each team,
+ *   - who acknowledged, when, and for which exact set of changes,
+ *   - a history of events (the audit trail shown on the provider work item).
+ *
+ * A PR is checked again on every push. `reconcileRecord` merges the new result
+ * into the stored record so that work items are never duplicated and
+ * acknowledgements survive pushes that don't change what a team is affected by.
+ *
+ * Pure functions (no storage, no Jira calls); fully unit tested.
+ */
+import crypto from 'node:crypto';
+import { operationKey } from './operations.js';
+
+/** Keep the history bounded; the oldest entries are dropped first. */
+export const MAX_HISTORY = 50;
+
+/** @typedef {import('./payload.js').IngestPayload} IngestPayload */
+/** @typedef {import('./payload.js').IncomingBreakingChange} IncomingBreakingChange */
+/** @typedef {import('./impact.js').ImpactResult} ImpactResult */
+
+/**
+ * @typedef {Object} Acknowledgement
+ * @property {string} accountId    Who clicked Acknowledge.
+ * @property {string} at           ISO time.
+ * @property {string} fingerprint  The team's changes at that moment.
+ */
+
+/**
+ * @typedef {Object} TeamState
+ * @property {string} consumerId
+ * @property {string} team
+ * @property {string} project       Jira space key for the migration work item.
+ * @property {string} owner         Jira account ID allowed to acknowledge.
+ * @property {IncomingBreakingChange[]} changes
+ * @property {string} fingerprint   Hash of `changes`; changes → acknowledgement must be renewed.
+ * @property {boolean} active       false once the PR no longer affects this team.
+ * @property {string | null} issueKey
+ * @property {Acknowledgement | null} acknowledgement
+ */
+
+/**
+ * @typedef {{ at: string, event: string, detail: string }} HistoryEntry
+ */
+
+/**
+ * @typedef {Object} PrRecord
+ * @property {string} repository        Repository UUID.
+ * @property {string} repositoryName
+ * @property {number} pullRequestId
+ * @property {string} title
+ * @property {string} sourceBranch
+ * @property {string} sourceCommit
+ * @property {string | null} providerProject   From the registry's API entry.
+ * @property {string | null} providerIssueKey
+ * @property {number} totalBreakingChanges
+ * @property {boolean} truncated               More changes than were sent.
+ * @property {string[]} unregisteredFiles
+ * @property {TeamState[]} teams
+ * @property {HistoryEntry[]} history
+ * @property {string} createdAt
+ * @property {string} updatedAt
+ */
+
+/**
+ * Storage key for a PR's record. Forge storage keys allow only letters,
+ * digits and a few symbols, so the braces of the UUID are dropped.
+ * @param {string} repositoryUuid  "{e6c5...}"
+ * @param {number} pullRequestId
+ */
+export function recordKey(repositoryUuid, pullRequestId) {
+  return `pr:${repositoryUuid.replace(/[{}]/g, '')}:${pullRequestId}`;
+}
+
+/**
+ * A short, stable hash of a team's changes. Order doesn't matter.
+ * @param {IncomingBreakingChange[]} changes
+ */
+export function fingerprintChanges(changes) {
+  const lines = changes.map((c) => `${c.contractFile}|${operationKey(c)}|${c.kind}|${c.detail}`).sort();
+  return crypto.createHash('sha256').update(lines.join('\n')).digest('hex').slice(0, 16);
+}
+
+/**
+ * Has this team acknowledged its CURRENT set of changes?
+ * @param {TeamState} team
+ */
+export function isAcknowledged(team) {
+  return team.acknowledgement !== null && team.acknowledgement.fingerprint === team.fingerprint;
+}
+
+/**
+ * Merge a new check result into the stored record (or start a new record).
+ *
+ * @param {PrRecord | null} existing
+ * @param {IngestPayload} payload
+ * @param {ImpactResult} impact
+ * @param {Date} now
+ * @returns {PrRecord}
+ */
+export function reconcileRecord(existing, payload, impact, now) {
+  const at = now.toISOString();
+  /** @type {HistoryEntry[]} */
+  const events = [];
+  const previousTeams = new Map((existing?.teams ?? []).map((team) => [team.consumerId, team]));
+
+  /** @type {TeamState[]} */
+  const teams = impact.affected.map(({ consumer, changes }) => {
+    const fingerprint = fingerprintChanges(changes);
+    const previous = previousTeams.get(consumer.id);
+    previousTeams.delete(consumer.id);
+
+    let acknowledgement = previous?.acknowledgement ?? null;
+    if (!previous || !previous.active) {
+      events.push({ at, event: 'team_affected', detail: `${consumer.team} is affected by ${plural(changes.length, 'change')}` });
+    } else if (acknowledgement && acknowledgement.fingerprint !== fingerprint) {
+      // The team agreed to a different set of changes; they must look again.
+      acknowledgement = null;
+      events.push({ at, event: 'acknowledgement_reset', detail: `${consumer.team}'s changes were updated; acknowledgement needed again` });
+    }
+
+    return {
+      consumerId: consumer.id,
+      team: consumer.team,
+      project: consumer.project,
+      owner: consumer.owner,
+      changes,
+      fingerprint,
+      active: true,
+      issueKey: previous?.issueKey ?? null,
+      acknowledgement,
+    };
+  });
+
+  // Teams that were affected before but not any more stay in the record
+  // (their work item exists), marked inactive so they no longer block.
+  for (const previous of previousTeams.values()) {
+    if (previous.active) {
+      events.push({ at, event: 'team_no_longer_affected', detail: `${previous.team} is no longer affected` });
+    }
+    teams.push({ ...previous, active: false });
+  }
+
+  events.unshift({
+    at,
+    event: 'pr_checked',
+    detail: `Commit ${payload.sourceCommit.slice(0, 7)}: ${plural(payload.totalBreakingChanges, 'breaking change')}, ${plural(impact.affected.length, 'team')} affected`,
+  });
+
+  return {
+    repository: payload.repository,
+    repositoryName: payload.repositoryName,
+    pullRequestId: payload.pullRequestId,
+    title: payload.pullRequestTitle,
+    sourceBranch: payload.sourceBranch,
+    sourceCommit: payload.sourceCommit,
+    providerProject: impact.apis[0]?.providerProject ?? existing?.providerProject ?? null,
+    providerIssueKey: existing?.providerIssueKey ?? null,
+    totalBreakingChanges: payload.totalBreakingChanges,
+    truncated: payload.totalBreakingChanges > payload.breakingChanges.length,
+    unregisteredFiles: impact.unregisteredFiles,
+    teams,
+    history: [...(existing?.history ?? []), ...events].slice(-MAX_HISTORY),
+    createdAt: existing?.createdAt ?? at,
+    updatedAt: at,
+  };
+}
+
+/**
+ * Record an owner's acknowledgement.
+ *
+ * @param {PrRecord} record
+ * @param {string} consumerId
+ * @param {string} accountId   The user who clicked Acknowledge.
+ * @param {Date} now
+ * @returns {{ record: PrRecord, error: null } | { record: null, error: 'unknown_team' | 'not_active' | 'not_owner' | 'already_acknowledged' }}
+ */
+export function acknowledge(record, consumerId, accountId, now) {
+  const team = record.teams.find((candidate) => candidate.consumerId === consumerId);
+  if (!team) return { record: null, error: 'unknown_team' };
+  if (!team.active) return { record: null, error: 'not_active' };
+  if (team.owner !== accountId) return { record: null, error: 'not_owner' };
+  if (isAcknowledged(team)) return { record: null, error: 'already_acknowledged' };
+
+  const at = now.toISOString();
+  return {
+    record: {
+      ...record,
+      teams: record.teams.map((candidate) =>
+        candidate === team ? { ...team, acknowledgement: { accountId, at, fingerprint: team.fingerprint } } : candidate,
+      ),
+      history: [...record.history, { at, event: 'acknowledged', detail: `${team.team} acknowledged` }].slice(-MAX_HISTORY),
+      updatedAt: at,
+    },
+    error: null,
+  };
+}
+
+/**
+ * Store a created work item key on the record.
+ *
+ * @param {PrRecord} record
+ * @param {string | null} consumerId  null for the provider work item.
+ * @param {string} issueKey
+ * @param {Date} now
+ * @returns {PrRecord}
+ */
+export function withIssueKey(record, consumerId, issueKey, now) {
+  const at = now.toISOString();
+  if (consumerId === null) {
+    return {
+      ...record,
+      providerIssueKey: issueKey,
+      history: [...record.history, { at, event: 'provider_issue_linked', detail: `Provider work item ${issueKey}` }].slice(-MAX_HISTORY),
+      updatedAt: at,
+    };
+  }
+  const team = record.teams.find((candidate) => candidate.consumerId === consumerId);
+  return {
+    ...record,
+    teams: record.teams.map((candidate) => (candidate.consumerId === consumerId ? { ...candidate, issueKey } : candidate)),
+    history: [
+      ...record.history,
+      { at, event: 'migration_issue_created', detail: `${team?.team ?? consumerId}: migration work item ${issueKey}` },
+    ].slice(-MAX_HISTORY),
+    updatedAt: at,
+  };
+}
+
+/**
+ * @param {number} count
+ * @param {string} noun
+ */
+function plural(count, noun) {
+  return `${count} ${noun}${count === 1 ? '' : 's'}`;
+}

@@ -1,0 +1,29 @@
+# Demo registry used by the unit tests (synthetic data; owner IDs are fake).
+apis:
+  - id: payments-api
+    name: Payments API
+    repository: vr-codegeist/payments-api
+    contractFile: openapi.yaml
+    providerProject: PAY
+
+consumers:
+  - team: Checkout
+    project: CHK
+    owner: "712020:checkout-owner"
+    uses:
+      - api: payments-api
+        operations:
+          - POST /payments
+          - GET /payments/{paymentId}
+          - POST /payments/{paymentId}/capture
+          - POST /refunds
+
+  - team: Ledger
+    project: LED
+    owner: "712020:ledger-owner"
+    uses:
+      - api: payments-api
+        operations:
+          - GET /payments
+          - GET /refunds/{refundId}
+          - GET /payments/{paymentId}/refunds

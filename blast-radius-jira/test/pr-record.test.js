@@ -1,0 +1,220 @@
+/**
+ * Tests for the PR record (memory per PR), acknowledgements and the verdict.
+ * Run with:  npm test
+ */
+import { test, describe } from 'node:test';
+import assert from 'node:assert/strict';
+
+import {
+  reconcileRecord,
+  acknowledge,
+  withIssueKey,
+  isAcknowledged,
+  recordKey,
+  fingerprintChanges,
+  MAX_HISTORY,
+} from '../src/domain/pr-record.js';
+import { buildVerdict } from '../src/domain/verdict.js';
+import { findAffectedTeams } from '../src/domain/impact.js';
+import { validatePayload } from '../src/domain/payload.js';
+import { findIssueKey } from '../src/domain/jira-keys.js';
+import { demoRegistry, demoPayload, DEMO_CHANGES, REPOSITORY_UUID, CHECKOUT_OWNER, LEDGER_OWNER } from './helpers/demo.js';
+
+const T1 = new Date('2026-12-04T10:00:00Z');
+const T2 = new Date('2026-12-04T11:00:00Z');
+const T3 = new Date('2026-12-04T12:00:00Z');
+
+/**
+ * Run one "PR checked" step: validate payload → impact → reconcile.
+ * @param {object | null} existing
+ * @param {object} payloadOverrides
+ * @param {Date} now
+ */
+function check(existing, payloadOverrides, now) {
+  const { payload } = validatePayload(demoPayload(payloadOverrides));
+  assert.ok(payload);
+  const impact = findAffectedTeams(demoRegistry(), payload.repositoryName, payload.breakingChanges);
+  return reconcileRecord(existing, payload, impact, now);
+}
+
+/** Give both teams a work item, as step 3c will. */
+function withIssues(record) {
+  let next = withIssueKey(record, 'checkout', 'CHK-1', T1);
+  next = withIssueKey(next, 'ledger', 'LED-1', T1);
+  return withIssueKey(next, null, 'PAY-12', T1);
+}
+
+const team = (record, id) => record.teams.find((t) => t.consumerId === id);
+
+describe('reconcileRecord', () => {
+  test('first check creates the record with both teams waiting', () => {
+    const record = check(null, {}, T1);
+
+    assert.equal(record.pullRequestId, 2);
+    assert.equal(record.providerProject, 'PAY');
+    assert.equal(record.providerIssueKey, null);
+    assert.equal(record.truncated, false);
+    assert.deepEqual(record.teams.map((t) => [t.team, t.project, t.active, t.issueKey, t.acknowledgement]), [
+      ['Checkout', 'CHK', true, null, null],
+      ['Ledger', 'LED', true, null, null],
+    ]);
+    assert.deepEqual(record.history.map((h) => h.event), ['pr_checked', 'team_affected', 'team_affected']);
+    assert.equal(record.createdAt, T1.toISOString());
+  });
+
+  test('a new push with the same changes keeps work items and acknowledgements', () => {
+    let record = withIssues(check(null, {}, T1));
+    record = acknowledge(record, 'checkout', CHECKOUT_OWNER, T1).record;
+
+    const again = check(record, { sourceCommit: 'ffff0000aaaa' }, T2);
+
+    assert.equal(team(again, 'checkout').issueKey, 'CHK-1');
+    assert.ok(isAcknowledged(team(again, 'checkout')));
+    assert.equal(again.providerIssueKey, 'PAY-12');
+    assert.equal(again.createdAt, T1.toISOString());
+    assert.equal(again.updatedAt, T2.toISOString());
+  });
+
+  test('a push that changes what a team is affected by resets only that team\'s acknowledgement', () => {
+    let record = withIssues(check(null, {}, T1));
+    record = acknowledge(record, 'checkout', CHECKOUT_OWNER, T1).record;
+    record = acknowledge(record, 'ledger', LEDGER_OWNER, T1).record;
+
+    // New push: an extra breaking change on an operation only Checkout uses.
+    const extra = { method: 'POST', path: '/payments', kind: 'required_property_added', detail: 'Request body: field "region" was added and is required', contractFile: 'openapi.yaml' };
+    const again = check(record, { breakingChanges: [...DEMO_CHANGES, extra], totalBreakingChanges: 5 }, T2);
+
+    assert.equal(isAcknowledged(team(again, 'checkout')), false);
+    assert.equal(isAcknowledged(team(again, 'ledger')), true);
+    assert.ok(again.history.some((h) => h.event === 'acknowledgement_reset' && h.detail.startsWith('Checkout')));
+  });
+
+  test('a team no longer affected stays in the record but stops blocking', () => {
+    const record = withIssues(check(null, {}, T1));
+    const onlyCheckout = DEMO_CHANGES.filter((c) => c.path === '/refunds');
+    const again = check(record, { breakingChanges: onlyCheckout, totalBreakingChanges: 2 }, T2);
+
+    assert.equal(team(again, 'ledger').active, false);
+    assert.equal(team(again, 'ledger').issueKey, 'LED-1', 'work item reference kept');
+    assert.deepEqual(buildVerdict(again).affectedTeams, ['Checkout']);
+    assert.ok(again.history.some((h) => h.event === 'team_no_longer_affected'));
+  });
+
+  test('a team that becomes affected again is reported again', () => {
+    const first = check(null, {}, T1);
+    const without = check(first, { breakingChanges: DEMO_CHANGES.filter((c) => c.path === '/refunds'), totalBreakingChanges: 2 }, T2);
+    const back = check(without, {}, T3);
+    assert.equal(team(back, 'ledger').active, true);
+    assert.equal(back.history.filter((h) => h.event === 'team_affected' && h.detail.startsWith('Ledger')).length, 2);
+  });
+
+  test('history is capped', () => {
+    let record = check(null, {}, T1);
+    for (let i = 0; i < MAX_HISTORY + 10; i += 1) record = check(record, {}, T2);
+    assert.equal(record.history.length, MAX_HISTORY);
+  });
+
+  test('more changes than were sent marks the record as truncated', () => {
+    assert.equal(check(null, { totalBreakingChanges: 400 }, T1).truncated, true);
+  });
+
+  test('storage key has no braces', () => {
+    assert.equal(recordKey(REPOSITORY_UUID, 2), 'pr:e6c572ff-d533-4e21-a645-1d582cccff70:2');
+  });
+
+  test('fingerprint ignores order but not content', () => {
+    const a = fingerprintChanges([...DEMO_CHANGES]);
+    assert.equal(fingerprintChanges([...DEMO_CHANGES].reverse()), a);
+    assert.notEqual(fingerprintChanges(DEMO_CHANGES.slice(1)), a);
+  });
+});
+
+describe('acknowledge', () => {
+  test('only the registered owner can acknowledge, once', () => {
+    const record = withIssues(check(null, {}, T1));
+
+    assert.equal(acknowledge(record, 'checkout', LEDGER_OWNER, T2).error, 'not_owner');
+    assert.equal(acknowledge(record, 'nobody', CHECKOUT_OWNER, T2).error, 'unknown_team');
+
+    const { record: acked, error } = acknowledge(record, 'checkout', CHECKOUT_OWNER, T2);
+    assert.equal(error, null);
+    assert.deepEqual(team(acked, 'checkout').acknowledgement, {
+      accountId: CHECKOUT_OWNER,
+      at: T2.toISOString(),
+      fingerprint: team(record, 'checkout').fingerprint,
+    });
+    assert.equal(acked.history.at(-1).event, 'acknowledged');
+    assert.equal(acknowledge(acked, 'checkout', CHECKOUT_OWNER, T3).error, 'already_acknowledged');
+  });
+
+  test('a team that is no longer affected cannot acknowledge', () => {
+    const record = check(check(null, {}, T1), { breakingChanges: DEMO_CHANGES.filter((c) => c.path === '/refunds'), totalBreakingChanges: 2 }, T2);
+    assert.equal(acknowledge(record, 'ledger', LEDGER_OWNER, T3).error, 'not_active');
+  });
+
+  test('does not change the original record', () => {
+    const record = check(null, {}, T1);
+    const before = JSON.stringify(record);
+    acknowledge(record, 'checkout', CHECKOUT_OWNER, T2);
+    assert.equal(JSON.stringify(record), before);
+  });
+});
+
+describe('buildVerdict', () => {
+  test('the full demo journey: blocked → blocked → passed', () => {
+    let record = withIssues(check(null, {}, T1));
+    assert.deepEqual(buildVerdict(record), {
+      verdict: 'blocked',
+      message: 'Waiting for acknowledgement from Checkout (CHK-1), Ledger (LED-1). Details in PAY-12.',
+      affectedTeams: ['Checkout', 'Ledger'],
+    });
+
+    record = acknowledge(record, 'checkout', CHECKOUT_OWNER, T2).record;
+    assert.equal(buildVerdict(record).message, 'Waiting for acknowledgement from Ledger (LED-1). Details in PAY-12.');
+
+    record = acknowledge(record, 'ledger', LEDGER_OWNER, T3).record;
+    assert.deepEqual(buildVerdict(record), {
+      verdict: 'passed',
+      message: 'All affected teams acknowledged: Checkout (CHK-1), Ledger (LED-1). Details in PAY-12.',
+      affectedTeams: ['Checkout', 'Ledger'],
+    });
+  });
+
+  test('before work items exist, teams are named without keys', () => {
+    assert.equal(buildVerdict(check(null, {}, T1)).message, 'Waiting for acknowledgement from Checkout, Ledger.');
+  });
+
+  test('no affected team passes, and mentions unregistered contracts', () => {
+    const record = check(null, { repositoryName: 'vr-codegeist/unknown-service' }, T1);
+    assert.deepEqual(buildVerdict(record), {
+      verdict: 'passed',
+      message: 'No registered team uses the changed operations. Not registered in Blast Radius: openapi.yaml. Register it so its consumers can be found.',
+      affectedTeams: [],
+    });
+  });
+
+  test('a truncated change set always blocks', () => {
+    const verdict = buildVerdict(check(null, { totalBreakingChanges: 400 }, T1));
+    assert.equal(verdict.verdict, 'blocked');
+    assert.match(verdict.message, /400 breaking changes, too many to analyse safely/);
+  });
+});
+
+describe('findIssueKey', () => {
+  test('finds a key in the title or branch, title first', () => {
+    assert.equal(findIssueKey(['PAY-12: Simplify refunds', 'PAY-99-other'], 'PAY'), 'PAY-12');
+    assert.equal(findIssueKey(['Simplify refunds', 'feature/PAY-34-remove-reason'], 'PAY'), 'PAY-34');
+  });
+
+  test('only keys from the provider space count', () => {
+    assert.equal(findIssueKey(['Fix CHK-5 and PAY-7'], 'PAY'), 'PAY-7');
+    assert.equal(findIssueKey(['Fix CHK-5'], 'PAY'), null);
+    assert.equal(findIssueKey(['Fix CHK-5'], null), 'CHK-5');
+  });
+
+  test('ignores look-alikes', () => {
+    for (const text of ['utf-8', 'pay-12', 'XPAY-12 is not PAY', 'PAY-0', 'PAY-', 'v1.2-3']) {
+      assert.equal(findIssueKey([text], 'PAY'), null, text);
+    }
+  });
+});
