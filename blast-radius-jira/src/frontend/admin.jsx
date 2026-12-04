@@ -18,7 +18,6 @@ import ForgeReconciler, {
   Code,
   DynamicTable,
   EmptyState,
-  Heading,
   Inline,
   Label,
   List,
@@ -115,13 +114,11 @@ const App = () => {
 
   return (
     <Stack space="space.300">
-      <Stack space="space.100">
-        <Heading as="h2">Blast Radius</Heading>
-        <Text>
-          The consumer registry tells Blast Radius which teams use which API operations. When a pull request breaks
-          an operation, the teams listed here get a migration work item and must acknowledge before the PR passes.
-        </Text>
-      </Stack>
+      {/* No page heading here: Jira already shows the module title ("Blast Radius") above the page. */}
+      <Text>
+        The consumer registry tells Blast Radius which teams use which API operations. When a pull request breaks
+        an operation, the teams listed here get a migration work item and must acknowledge before the PR passes.
+      </Text>
 
       <Tabs id="blast-radius-admin-tabs">
         <TabList>
@@ -218,65 +215,60 @@ const RegistryView = ({ summary }) => {
   }
 
   return (
-    <Stack space="space.300">
-      <Stack space="space.100">
-        <Heading as="h3">APIs</Heading>
-        <DynamicTable
-          caption="APIs Blast Radius watches"
-          head={{
-            cells: [
-              { key: 'name', content: 'API' },
-              { key: 'repository', content: 'Bitbucket repository' },
-              { key: 'file', content: 'Contract file' },
-              { key: 'provider', content: 'Provider space' },
-              { key: 'consumers', content: 'Consumer teams' },
-            ],
-          }}
-          rows={summary.apis.map((api) => ({
-            key: api.id,
-            cells: [
-              { key: 'name', content: api.name },
-              { key: 'repository', content: <Code>{api.repository}</Code> },
-              { key: 'file', content: <Code>{api.contractFile}</Code> },
-              { key: 'provider', content: <Lozenge>{api.providerProject}</Lozenge> },
-              { key: 'consumers', content: String(api.consumerCount) },
-            ],
-          }))}
-        />
-      </Stack>
+    <Stack space="space.400">
+      {/* Each table's caption is shown as its title (and read out by screen readers), so no extra heading. */}
+      <DynamicTable
+        caption="APIs Blast Radius watches"
+        head={{
+          cells: [
+            { key: 'name', content: 'API' },
+            { key: 'repository', content: 'Bitbucket repository' },
+            { key: 'file', content: 'Contract file' },
+            { key: 'provider', content: 'Provider space' },
+            { key: 'consumers', content: 'Consumer teams' },
+          ],
+        }}
+        rows={summary.apis.map((api) => ({
+          key: api.id,
+          cells: [
+            { key: 'name', content: api.name },
+            { key: 'repository', content: <Code>{api.repository}</Code> },
+            { key: 'file', content: <Code>{api.contractFile}</Code> },
+            { key: 'provider', content: <Lozenge>{api.providerProject}</Lozenge> },
+            { key: 'consumers', content: String(api.consumerCount) },
+          ],
+        }))}
+      />
 
-      <Stack space="space.100">
-        <Heading as="h3">Consumer teams</Heading>
-        <DynamicTable
-          caption="Teams and the operations they use"
-          head={{
-            cells: [
-              { key: 'team', content: 'Team' },
-              { key: 'space', content: 'Jira space' },
-              { key: 'owner', content: 'Owner (acknowledges)' },
-              { key: 'operations', content: 'Operations used' },
-            ],
-          }}
-          rows={summary.consumers.map((consumer) => ({
-            key: consumer.id,
-            cells: [
-              { key: 'team', content: consumer.team },
-              { key: 'space', content: <Lozenge>{consumer.project}</Lozenge> },
-              { key: 'owner', content: <User accountId={consumer.owner} /> },
-              {
-                key: 'operations',
-                content: (
-                  <Stack space="space.025">
-                    {consumer.operations.map((operation) => (
-                      <Code key={operation}>{operation}</Code>
-                    ))}
-                  </Stack>
-                ),
-              },
-            ],
-          }))}
-        />
-      </Stack>
+      <DynamicTable
+        caption="Teams and the operations they use"
+        head={{
+          cells: [
+            { key: 'team', content: 'Team' },
+            { key: 'space', content: 'Jira space' },
+            { key: 'owner', content: 'Owner (acknowledges)' },
+            { key: 'operations', content: 'Operations used' },
+          ],
+        }}
+        rows={summary.consumers.map((consumer) => ({
+          key: consumer.id,
+          cells: [
+            { key: 'team', content: consumer.team },
+            { key: 'space', content: <Lozenge>{consumer.project}</Lozenge> },
+            { key: 'owner', content: <User accountId={consumer.owner} /> },
+            {
+              key: 'operations',
+              content: (
+                <Stack space="space.025">
+                  {consumer.operations.map((operation) => (
+                    <Code key={operation}>{operation}</Code>
+                  ))}
+                </Stack>
+              ),
+            },
+          ],
+        }))}
+      />
     </Stack>
   );
 };
