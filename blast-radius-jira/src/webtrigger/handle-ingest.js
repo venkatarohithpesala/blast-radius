@@ -7,7 +7,11 @@
  *   2. validate the payload            (domain/payload.js)
  *   3. load the registry, find affected teams        (domain/impact.js)
  *   4. merge into this PR's stored record and save   (domain/pr-record.js)
- *   5. reply { verdict, message, affectedTeams }     (domain/verdict.js)
+ *   5. create missing Jira work items, save their keys (work-items/sync-work-items.js)
+ *   6. reply { verdict, message, affectedTeams }     (domain/verdict.js)
+ *
+ * Step 5 never decides the verdict: if Jira is down, the work items are created
+ * on a later check and the PR stays blocked until teams acknowledge.
  *
  * Every dependency (secret, storage, clock, logger) is passed in, so the whole
  * handler is unit tested. src/ingest.js wires in the real Forge versions.
@@ -18,10 +22,13 @@
 import { getHeader, verifySignature } from './signature.js';
 import { validatePayload } from '../domain/payload.js';
 import { findAffectedTeams } from '../domain/impact.js';
-import { reconcileRecord } from '../domain/pr-record.js';
+import { reconcileRecord, applyIssueKeys } from '../domain/pr-record.js';
 import { buildVerdict } from '../domain/verdict.js';
+import { needsWorkItems } from '../work-items/sync-work-items.js';
 
 /** @typedef {ReturnType<typeof import('../storage/stores.js').createStores>} Stores */
+/** @typedef {import('../domain/pr-record.js').PrRecord} PrRecord */
+/** @typedef {(record: PrRecord) => Promise<import('../work-items/sync-work-items.js').SyncResult>} WorkItemSync */
 
 /**
  * @typedef {{
@@ -41,9 +48,10 @@ import { buildVerdict } from '../domain/verdict.js';
  * @param {Stores} deps.stores
  * @param {() => Date} deps.now
  * @param {Logger} deps.logger
+ * @param {WorkItemSync | null} [deps.syncWorkItems]  Creates Jira work items; null = don't.
  * @returns {(event: any) => Promise<WebTriggerResponse>}
  */
-export function createIngestHandler({ secret, stores, now, logger }) {
+export function createIngestHandler({ secret, stores, now, logger, syncWorkItems = null }) {
   return async function handleIngest(event) {
     if (!secret) {
       logger.error('ingest.not_configured');
@@ -82,8 +90,12 @@ export function createIngestHandler({ secret, stores, now, logger }) {
       const registry = await stores.getRegistry();
       const impact = findAffectedTeams(registry, payload.repositoryName, payload.breakingChanges);
       const existing = await stores.getRecord(payload.repository, payload.pullRequestId);
-      const record = reconcileRecord(existing, payload, impact, now());
+      let record = reconcileRecord(existing, payload, impact, now());
       await stores.saveRecord(record);
+
+      if (syncWorkItems && needsWorkItems(record)) {
+        record = await addWorkItems(record);
+      }
 
       const verdict = buildVerdict(record);
       logger.info('ingest.verdict', {
@@ -102,6 +114,32 @@ export function createIngestHandler({ secret, stores, now, logger }) {
       return reply(500, { error: 'internal_error' });
     }
   };
+
+  /**
+   * Create missing work items and save their keys. Never throws: on any
+   * failure the record is returned as it was, and the next check retries.
+   * @param {PrRecord} record
+   * @returns {Promise<PrRecord>}
+   */
+  async function addWorkItems(record) {
+    const ids = { repositoryName: record.repositoryName, pullRequestId: record.pullRequestId };
+    try {
+      const { assigned } = await /** @type {WorkItemSync} */ (syncWorkItems)(record);
+      if (assigned.length === 0) return record;
+      // Re-read first: an owner may have acknowledged while we were talking to Jira.
+      const latest = (await stores.getRecord(record.repository, record.pullRequestId)) ?? record;
+      const updated = applyIssueKeys(latest, assigned, now());
+      await stores.saveRecord(updated);
+      return updated;
+    } catch (error) {
+      logger.error('workitems.save_failed', {
+        ...ids,
+        errorName: error instanceof Error ? error.name : typeof error,
+        errorMessage: error instanceof Error ? error.message : String(error),
+      });
+      return record;
+    }
+  }
 }
 
 /**

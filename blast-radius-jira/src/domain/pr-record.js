@@ -55,6 +55,8 @@ export const MAX_HISTORY = 50;
  * @property {string} title
  * @property {string} sourceBranch
  * @property {string} sourceCommit
+ * @property {string | null} [apiName]         From the registry's API entry, e.g. "Payments API".
+ *                                             Optional: records saved before 5 Dec don't have it.
  * @property {string | null} providerProject   From the registry's API entry.
  * @property {string | null} providerIssueKey
  * @property {number} totalBreakingChanges
@@ -158,6 +160,7 @@ export function reconcileRecord(existing, payload, impact, now) {
     title: payload.pullRequestTitle,
     sourceBranch: payload.sourceBranch,
     sourceCommit: payload.sourceCommit,
+    apiName: impact.apis[0]?.name ?? existing?.apiName ?? null,
     providerProject: impact.apis[0]?.providerProject ?? existing?.providerProject ?? null,
     providerIssueKey: existing?.providerIssueKey ?? null,
     totalBreakingChanges: payload.totalBreakingChanges,
@@ -229,6 +232,29 @@ export function withIssueKey(record, consumerId, issueKey, now) {
     ].slice(-MAX_HISTORY),
     updatedAt: at,
   };
+}
+
+/**
+ * Save work item keys found or created during a check onto the LATEST stored
+ * record. Keys already on the record win (another check got there first), so
+ * a key is never overwritten and nothing else on the record is touched.
+ *
+ * @param {PrRecord} record    Freshly re-read from storage.
+ * @param {Array<{ consumerId: string | null, issueKey: string }>} keys
+ * @param {Date} now
+ * @returns {PrRecord}
+ */
+export function applyIssueKeys(record, keys, now) {
+  let result = record;
+  for (const { consumerId, issueKey } of keys) {
+    if (consumerId === null) {
+      if (!result.providerIssueKey) result = withIssueKey(result, null, issueKey, now);
+      continue;
+    }
+    const team = result.teams.find((candidate) => candidate.consumerId === consumerId);
+    if (team && !team.issueKey) result = withIssueKey(result, consumerId, issueKey, now);
+  }
+  return result;
 }
 
 /**

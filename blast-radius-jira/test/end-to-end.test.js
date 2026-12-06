@@ -21,8 +21,11 @@ import { createFakeBitbucket, WORKSPACE, REPOSITORY } from '../../blast-radius-b
 // The Jira app's real code.
 import { createIngestHandler } from '../src/webtrigger/handle-ingest.js';
 import { createStores, REGISTRY_KEY } from '../src/storage/stores.js';
-import { acknowledge, withIssueKey } from '../src/domain/pr-record.js';
+import { acknowledge } from '../src/domain/pr-record.js';
+import { createJiraApi } from '../src/jira/jira-api.js';
+import { createWorkItemSync } from '../src/work-items/sync-work-items.js';
 import { createMemoryKv } from './helpers/memory-kv.js';
+import { createFakeJira } from './helpers/fake-jira.js';
 import { demoRegistry, CHECKOUT_OWNER, LEDGER_OWNER } from './helpers/demo.js';
 
 const SECRET = 'shared-secret-for-tests';
@@ -47,7 +50,9 @@ const bitbucketFixture = (name) =>
  */
 function connectApps({ jiraSecret = SECRET } = {}) {
   const stores = createStores(createMemoryKv({ [REGISTRY_KEY]: demoRegistry() }));
-  const ingest = createIngestHandler({ secret: jiraSecret, stores, now: () => new Date(), logger: silentLogger });
+  const jiraSite = createFakeJira();
+  const syncWorkItems = createWorkItemSync({ jira: createJiraApi(jiraSite.request), logger: silentLogger });
+  const ingest = createIngestHandler({ secret: jiraSecret, stores, now: () => new Date(), logger: silentLogger, syncWorkItems });
 
   // The Bitbucket app's fetch goes straight into the Jira web trigger handler,
   // with headers shaped the way Forge delivers them (lower-case names, array values).
@@ -73,26 +78,29 @@ function connectApps({ jiraSecret = SECRET } = {}) {
     jira: createJiraClient({ url: 'https://jira.example/trigger', secret: SECRET, fetch }),
     logger: silentLogger,
   });
-  return { mergeCheck, stores };
+  return { mergeCheck, stores, jiraSite };
 }
 
 describe('Bitbucket app ↔ Jira app', () => {
-  test('the demo PR is blocked with the real teams, then passes once both owners acknowledge', async () => {
-    const { mergeCheck, stores } = connectApps();
+  test('the demo PR is blocked with the real teams and work items, then passes once both owners acknowledge', async () => {
+    const { mergeCheck, stores, jiraSite } = connectApps();
 
-    // 1. First check: blocked, naming the real affected teams from the registry.
+    // 1. First check: blocked, naming the affected teams and their new work items.
     const first = await mergeCheck(EVENT);
     assert.equal(first.success, false, first.message);
     assert.match(first.message, /^4 breaking changes in openapi\.yaml: /);
-    assert.match(first.message, /Affected teams: Checkout, Ledger\. Waiting for acknowledgement from Checkout, Ledger\.$/);
+    assert.match(
+      first.message,
+      /Affected teams: Checkout, Ledger\. Waiting for acknowledgement from Checkout \(CHK-1\), Ledger \(LED-1\)\. Details in PAY-1\.$/,
+    );
+    assert.deepEqual([...jiraSite.issues.keys()], ['PAY-1', 'CHK-1', 'LED-1']);
 
-    // 2. Work items get created (step 3c) and both owners acknowledge (step 3d).
+    // 2. Both owners acknowledge (step 3d adds the button that does this).
     const now = new Date();
     let record = await stores.getRecord(REPOSITORY, 2);
     assert.ok(record);
     assert.equal(record.repositoryName, 'vr-codegeist/payments-api');
     assert.equal(record.sourceBranch, 'remove-refund-reason');
-    record = withIssueKey(withIssueKey(record, 'checkout', 'CHK-1', now), 'ledger', 'LED-1', now);
     for (const [team, owner] of [['checkout', CHECKOUT_OWNER], ['ledger', LEDGER_OWNER]]) {
       const result = acknowledge(record, team, owner, now);
       assert.ok(result.record, result.error ?? '');
@@ -103,7 +111,8 @@ describe('Bitbucket app ↔ Jira app', () => {
     // 3. The check runs again: it passes.
     const second = await mergeCheck(EVENT);
     assert.equal(second.success, true, second.message);
-    assert.match(second.message, /All affected teams acknowledged: Checkout \(CHK-1\), Ledger \(LED-1\)\.$/);
+    assert.match(second.message, /All affected teams acknowledged: Checkout \(CHK-1\), Ledger \(LED-1\)\. Details in PAY-1\.$/);
+    assert.equal(jiraSite.issues.size, 3, 'no duplicate work items on the second check');
   });
 
   test('a wrong shared secret fails the check closed with a clear hint', async () => {

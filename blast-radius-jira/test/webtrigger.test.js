@@ -8,9 +8,12 @@ import assert from 'node:assert/strict';
 import { createStores, StorageError, REGISTRY_KEY, MAX_VALUE_BYTES } from '../src/storage/stores.js';
 import { sign, verifySignature, getHeader, MAX_AGE_SECONDS } from '../src/webtrigger/signature.js';
 import { createIngestHandler } from '../src/webtrigger/handle-ingest.js';
-import { recordKey } from '../src/domain/pr-record.js';
+import { recordKey, acknowledge } from '../src/domain/pr-record.js';
+import { createJiraApi } from '../src/jira/jira-api.js';
+import { createWorkItemSync } from '../src/work-items/sync-work-items.js';
 import { createMemoryKv } from './helpers/memory-kv.js';
-import { demoRegistry, demoPayload, REPOSITORY_UUID } from './helpers/demo.js';
+import { createFakeJira } from './helpers/fake-jira.js';
+import { demoRegistry, demoPayload, REPOSITORY_UUID, CHECKOUT_OWNER } from './helpers/demo.js';
 
 const SECRET = 'test-secret';
 const NOW = new Date('2026-12-04T10:00:00Z');
@@ -36,11 +39,18 @@ function memoryLogger() {
 }
 
 /** A handler over in-memory storage, with the demo registry saved unless told otherwise. */
-function setup({ registry = demoRegistry(), secret = SECRET, kv } = {}) {
+function setup({ registry = demoRegistry(), secret = SECRET, kv, syncWorkItems = null } = {}) {
   const store = kv ?? createMemoryKv(registry ? { [REGISTRY_KEY]: registry } : {});
   const { logger, lines } = memoryLogger();
-  const handler = createIngestHandler({ secret, stores: createStores(store), now: () => NOW, logger });
+  const handler = createIngestHandler({ secret, stores: createStores(store), now: () => NOW, logger, syncWorkItems });
   return { handler, kv: store, lines };
+}
+
+/** Work item creation against a fake Jira. */
+function fakeJiraSync(options = {}) {
+  const fake = createFakeJira(options);
+  const sync = createWorkItemSync({ jira: createJiraApi(fake.request), logger: memoryLogger().logger });
+  return { fake, sync };
 }
 
 const parse = (response) => ({ status: response.statusCode, body: JSON.parse(response.body) });
@@ -178,5 +188,82 @@ describe('web trigger', () => {
     const logs = lines.join('\n');
     assert.ok(logs.includes('storage down'));
     assert.ok(!logs.includes(SECRET));
+  });
+});
+
+describe('web trigger with work items (step 3c)', () => {
+  test('creates the work items and names them in the PR message', async () => {
+    const { fake, sync } = fakeJiraSync();
+    const { handler, kv } = setup({ syncWorkItems: sync });
+    const { status, body } = parse(await handler(signedEvent(demoPayload())));
+
+    assert.equal(status, 200);
+    assert.equal(body.verdict, 'blocked');
+    assert.equal(body.message, 'Waiting for acknowledgement from Checkout (CHK-1), Ledger (LED-1). Details in PAY-1.');
+    assert.equal(fake.issues.size, 3);
+
+    const saved = kv.data.get(recordKey(REPOSITORY_UUID, 2));
+    assert.equal(saved.providerIssueKey, 'PAY-1');
+    assert.deepEqual(saved.teams.map((t) => t.issueKey), ['CHK-1', 'LED-1']);
+  });
+
+  test('a rerun does not touch Jira again once the work items exist', async () => {
+    const { fake, sync } = fakeJiraSync();
+    const { handler } = setup({ syncWorkItems: sync });
+    await handler(signedEvent(demoPayload()));
+    const callsAfterFirst = fake.calls.length;
+    await handler(signedEvent(demoPayload({ sourceCommit: 'bbbbbbbbbbbb' })));
+    assert.equal(fake.calls.length, callsAfterFirst);
+  });
+
+  test('Jira down: still replies blocked (never passes a breaking PR), and retries next time', async () => {
+    let down = true;
+    const { fake, sync } = fakeJiraSync({ fail: () => (down ? 503 : null) });
+    const { handler } = setup({ syncWorkItems: sync });
+
+    const first = parse(await handler(signedEvent(demoPayload())));
+    assert.equal(first.status, 200);
+    assert.deepEqual(first.body, {
+      verdict: 'blocked',
+      message: 'Waiting for acknowledgement from Checkout, Ledger.',
+      affectedTeams: ['Checkout', 'Ledger'],
+    });
+
+    down = false;
+    const second = parse(await handler(signedEvent(demoPayload())));
+    assert.match(second.body.message, /Checkout \(CHK-1\), Ledger \(LED-1\)\. Details in PAY-1\.$/);
+    assert.equal(fake.issues.size, 3);
+  });
+
+  test('an acknowledgement saved while work items were being created is kept', async () => {
+    const kv = createMemoryKv({ [REGISTRY_KEY]: demoRegistry() });
+    const stores = createStores(kv);
+    const { sync } = fakeJiraSync();
+    // While "Jira" works, the Checkout owner acknowledges (in another invocation).
+    const slowSync = async (record) => {
+      const stored = await stores.getRecord(record.repository, record.pullRequestId);
+      await stores.saveRecord(acknowledge(stored, 'checkout', CHECKOUT_OWNER, NOW).record);
+      return sync(record);
+    };
+    const { handler } = setup({ kv, syncWorkItems: slowSync });
+    const { body } = parse(await handler(signedEvent(demoPayload())));
+
+    assert.equal(body.message, 'Waiting for acknowledgement from Ledger (LED-1). Details in PAY-1.');
+    const saved = kv.data.get(recordKey(REPOSITORY_UUID, 2));
+    assert.equal(saved.teams.find((t) => t.consumerId === 'checkout').acknowledgement.accountId, CHECKOUT_OWNER);
+    assert.equal(saved.teams.find((t) => t.consumerId === 'checkout').issueKey, 'CHK-1');
+  });
+
+  test('a crash while saving work item keys is logged, and the verdict is still sent', async () => {
+    const { sync } = fakeJiraSync();
+    const throwingSync = async (record) => {
+      await sync(record);
+      throw new Error('boom');
+    };
+    const { handler, lines } = setup({ syncWorkItems: throwingSync });
+    const { status, body } = parse(await handler(signedEvent(demoPayload())));
+    assert.equal(status, 200);
+    assert.equal(body.verdict, 'blocked');
+    assert.ok(lines.some((line) => line.includes('workitems.save_failed') && line.includes('boom')));
   });
 });

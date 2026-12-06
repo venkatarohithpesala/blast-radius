@@ -1,0 +1,214 @@
+// @ts-check
+/**
+ * What the Jira work items Blast Radius creates look like: summary,
+ * description and labels. Pure functions, no Jira calls.
+ *
+ *   Provider work item  (in the API's provider space, e.g. PAY)
+ *     "API change: Simplify refunds: drop reason, require currency (PR #2)"
+ *     → which teams are affected, all breaking changes, link to the PR.
+ *
+ *   Migration work item (one per affected team, in that team's space, e.g. CHK)
+ *     "Migrate Checkout for Payments API change (PR #2)"
+ *     → exactly what breaks for that team, what to do, how to acknowledge.
+ *
+ * Descriptions use Atlassian Document Format (ADF), the JSON format Jira's
+ * REST API v3 expects for rich text.
+ */
+import crypto from 'node:crypto';
+import { formatOperation } from '../domain/operations.js';
+
+/** Every work item Blast Radius creates carries this label (easy to filter in Jira). */
+export const APP_LABEL = 'blast-radius';
+/** Jira rejects summaries longer than this. */
+const MAX_SUMMARY = 255;
+/** Long lists are cut so descriptions stay readable. */
+const MAX_LIST_ITEMS = 30;
+
+/** @typedef {import('../domain/pr-record.js').PrRecord} PrRecord */
+/** @typedef {import('../domain/pr-record.js').TeamState} TeamState */
+/** @typedef {import('../domain/payload.js').IncomingBreakingChange} IncomingBreakingChange */
+
+/**
+ * A label unique to one work item of one PR, e.g. "blast-radius-3f9a0c1d2e4b".
+ * Before creating a work item we search for this label, so a check that is
+ * retried (or runs twice at once) finds the existing item instead of making
+ * a duplicate.
+ *
+ * @param {PrRecord} record
+ * @param {string | null} consumerId  null for the provider work item.
+ */
+export function workItemLabel(record, consumerId) {
+  const identity = `${record.repository}|${record.pullRequestId}|${consumerId ?? '(provider)'}`;
+  return `${APP_LABEL}-${crypto.createHash('sha256').update(identity).digest('hex').slice(0, 12)}`;
+}
+
+/**
+ * The PR's web address. repositoryName is validated as "workspace/repo"
+ * (letters, digits, . _ -), so it is safe to put in a URL as is.
+ * @param {PrRecord} record
+ */
+export function pullRequestUrl(record) {
+  return `https://bitbucket.org/${record.repositoryName}/pull-requests/${record.pullRequestId}`;
+}
+
+/** @param {PrRecord} record */
+export function providerSummary(record) {
+  return summary(`API change: ${record.title.trim() || `${apiName(record)} contract`} (PR #${record.pullRequestId})`);
+}
+
+/**
+ * @param {PrRecord} record
+ * @param {TeamState} team
+ */
+export function migrationSummary(record, team) {
+  return summary(`Migrate ${team.team} for ${apiName(record)} change (PR #${record.pullRequestId})`);
+}
+
+/**
+ * @param {PrRecord} record
+ * @returns {object} ADF document
+ */
+export function providerDescription(record) {
+  const teams = record.teams.filter((team) => team.active);
+  return doc(
+    paragraph(
+      text(`Blast Radius found breaking changes to the ${apiName(record)} in `),
+      link(pullRequestLabel(record), pullRequestUrl(record)),
+      text('.'),
+    ),
+    heading('Affected teams'),
+    teams.length > 0
+      ? bulletList(teams.map((team) => [text(`${team.team} (${team.project}): ${plural(team.changes.length, 'breaking change')}`)]))
+      : paragraph(text('No registered team is affected.')),
+    heading('Breaking changes'),
+    bulletList(uniqueChanges(teams.flatMap((team) => team.changes)).map(changeLine)),
+    paragraph(
+      text(
+        `${plural(record.totalBreakingChanges, 'breaking change')} in this pull request in total. ` +
+          'Each affected team gets a linked migration work item. The pull request passes once every affected team has acknowledged.',
+      ),
+    ),
+    footer(),
+  );
+}
+
+/**
+ * @param {PrRecord} record
+ * @param {TeamState} team
+ * @returns {object} ADF document
+ */
+export function migrationDescription(record, team) {
+  return doc(
+    paragraph(
+      text(`A pull request changes the ${apiName(record)} in a way that breaks operations ${team.team} uses: `),
+      link(pullRequestLabel(record), pullRequestUrl(record)),
+      text('.'),
+    ),
+    heading(`What breaks for ${team.team}`),
+    bulletList(uniqueChanges(team.changes).map(changeLine)),
+    heading('What to do'),
+    bulletList([
+      [text('Check how your integration uses these operations and plan the change.')],
+      [text('Then click '), strong('Acknowledge'), text(' in the Blast Radius panel on this work item. Only the team owner registered in Blast Radius can acknowledge.')],
+      [text('The pull request stays blocked until every affected team has acknowledged.')],
+    ]),
+    ...(record.providerIssueKey ? [paragraph(text(`Provider work item: ${record.providerIssueKey}`))] : []),
+    footer(),
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Helpers
+
+/** @param {PrRecord} record */
+function apiName(record) {
+  return record.apiName || 'API';
+}
+
+/** "vr-codegeist/payments-api PR #2: Simplify refunds" @param {PrRecord} record */
+function pullRequestLabel(record) {
+  const title = record.title.trim();
+  return `${record.repositoryName} PR #${record.pullRequestId}${title ? `: ${title}` : ''}`;
+}
+
+/**
+ * One line per change: "POST /refunds" in code style, then the detail.
+ * @param {IncomingBreakingChange} change
+ */
+function changeLine(change) {
+  return [code(formatOperation(change)), text(` ${change.detail}`)];
+}
+
+/**
+ * The same change can reach several teams; list it once.
+ * @param {IncomingBreakingChange[]} changes
+ */
+function uniqueChanges(changes) {
+  const seen = new Set();
+  return changes.filter((change) => {
+    const id = `${change.contractFile}|${change.method}|${change.path}|${change.kind}|${change.detail}`;
+    if (seen.has(id)) return false;
+    seen.add(id);
+    return true;
+  });
+}
+
+/** One line, no line breaks, within Jira's limit. @param {string} value */
+function summary(value) {
+  const clean = value.replace(/\s+/g, ' ').trim();
+  return clean.length <= MAX_SUMMARY ? clean : `${clean.slice(0, MAX_SUMMARY - 1)}…`;
+}
+
+/** @param {number} count @param {string} noun */
+function plural(count, noun) {
+  return `${count} ${noun}${count === 1 ? '' : 's'}`;
+}
+
+function footer() {
+  return paragraph(em('Created automatically by Blast Radius.'));
+}
+
+// --- Minimal ADF builders ---------------------------------------------------
+// ADF rejects empty text nodes, so text() never returns one with "".
+
+/** @param {...object} content */
+function doc(...content) {
+  return { type: 'doc', version: 1, content };
+}
+/** @param {...(object | null)} content */
+function paragraph(...content) {
+  return { type: 'paragraph', content: content.filter(Boolean) };
+}
+/** @param {string} value */
+function heading(value) {
+  return { type: 'heading', attrs: { level: 3 }, content: [text(value)] };
+}
+/**
+ * @param {Array<Array<object | null>>} items  Each item is the inline content of one line.
+ */
+function bulletList(items) {
+  const shown = items.slice(0, MAX_LIST_ITEMS);
+  if (items.length > MAX_LIST_ITEMS) shown.push([text(`…and ${items.length - MAX_LIST_ITEMS} more.`)]);
+  if (shown.length === 0) shown.push([text('None.')]);
+  return { type: 'bulletList', content: shown.map((inline) => ({ type: 'listItem', content: [paragraph(...inline)] })) };
+}
+/** @param {string} value */
+function text(value) {
+  return value ? { type: 'text', text: value } : null;
+}
+/** @param {string} value */
+function strong(value) {
+  return { type: 'text', text: value, marks: [{ type: 'strong' }] };
+}
+/** @param {string} value */
+function em(value) {
+  return { type: 'text', text: value, marks: [{ type: 'em' }] };
+}
+/** @param {string} value */
+function code(value) {
+  return { type: 'text', text: value, marks: [{ type: 'code' }] };
+}
+/** @param {string} value @param {string} href */
+function link(value, href) {
+  return { type: 'text', text: value, marks: [{ type: 'link', attrs: { href } }] };
+}

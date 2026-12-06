@@ -4,6 +4,9 @@
  */
 import { readFileSync } from 'node:fs';
 import { parseRegistryYaml } from '../../src/domain/registry.js';
+import { validatePayload } from '../../src/domain/payload.js';
+import { findAffectedTeams } from '../../src/domain/impact.js';
+import { reconcileRecord } from '../../src/domain/pr-record.js';
 
 export const REPOSITORY_UUID = '{e6c572ff-d533-4e21-a645-1d582cccff70}';
 export const CHECKOUT_OWNER = '712020:checkout-owner';
@@ -23,6 +26,17 @@ export const DEMO_CHANGES = Object.freeze([
   { method: 'POST', path: '/refunds', kind: 'response_property_removed', detail: 'Response 201: field "reason" was removed', contractFile: 'openapi.yaml' },
   { method: 'GET', path: '/refunds/{refundId}', kind: 'response_property_removed', detail: 'Response 200: field "reason" was removed', contractFile: 'openapi.yaml' },
 ]);
+
+/**
+ * The PR record the web trigger saves for the demo PR (Checkout + Ledger affected).
+ * @param {object} [payloadOverrides]
+ * @param {Date} [now]
+ */
+export function demoRecord(payloadOverrides = {}, now = new Date('2026-12-05T10:00:00Z')) {
+  const { payload, errors } = validatePayload(demoPayload(payloadOverrides));
+  if (!payload) throw new Error(`demo payload invalid: ${errors.join('; ')}`);
+  return reconcileRecord(null, payload, findAffectedTeams(demoRegistry(), payload.repositoryName, payload.breakingChanges), now);
+}
 
 /**
  * A valid web trigger payload; override any field.

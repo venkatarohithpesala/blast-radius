@@ -37,6 +37,10 @@ permissions:
   scopes:
     # Forge key-value storage: the consumer registry and per-PR records.
     - storage:app
+    # Look up work items (a key in the PR title, our labels) — src/jira/jira-api.js.
+    - read:jira-work
+    # Create migration + provider work items and link them — src/jira/jira-api.js.
+    - write:jira-work
 app:
   runtime:
     name: nodejs24.x
