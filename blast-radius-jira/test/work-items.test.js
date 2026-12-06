@@ -15,7 +15,7 @@ import {
   providerDescription,
   migrationDescription,
 } from '../src/work-items/content.js';
-import { createWorkItemSync, needsWorkItems } from '../src/work-items/sync-work-items.js';
+import { createWorkItemSync, needsWorkItems, ISSUE_PROPERTY } from '../src/work-items/sync-work-items.js';
 import { applyIssueKeys, withIssueKey } from '../src/domain/pr-record.js';
 import { createFakeJira } from './helpers/fake-jira.js';
 import { demoRecord, CHECKOUT_OWNER, LEDGER_OWNER } from './helpers/demo.js';
@@ -53,17 +53,17 @@ describe('Jira API client', () => {
     const typeId = await jira.getIssueTypeId('CHK');
     assert.equal(typeId, '10001', 'Task, not Epic or Subtask');
 
-    const key = await jira.createIssue({
+    const created = await jira.createIssue({
       projectKey: 'CHK', issueTypeId: typeId, summary: 'S', description: { type: 'doc', version: 1, content: [] },
       labels: ['blast-radius'], assigneeAccountId: CHECKOUT_OWNER,
     });
-    assert.equal(key, 'CHK-1');
+    assert.deepEqual(created, { id: '10001', key: 'CHK-1' });
     assert.equal(fake.issues.get('CHK-1').assignee, CHECKOUT_OWNER);
   });
 
   test('if the owner cannot be assigned, creates the work item unassigned', async () => {
     const fake = createFakeJira({ assignable: [] });
-    const key = await createJiraApi(fake.request).createIssue({
+    const { key } = await createJiraApi(fake.request).createIssue({
       projectKey: 'CHK', issueTypeId: '10001', summary: 'S', description: {}, labels: [], assigneeAccountId: CHECKOUT_OWNER,
     });
     assert.equal(fake.issues.get(key).assignee, null);
@@ -80,15 +80,18 @@ describe('Jira API client', () => {
 
   test('a missing work item is null, not an error', async () => {
     const jira = createJiraApi(createFakeJira({ existing: [{ key: 'PAY-7', project: 'PAY' }] }).request);
-    assert.equal(await jira.getIssueKey('PAY-7'), 'PAY-7');
-    assert.equal(await jira.getIssueKey('PAY-99'), null);
+    assert.deepEqual(await jira.getIssue('PAY-7'), { id: '10001', key: 'PAY-7' });
+    assert.equal(await jira.getIssue('PAY-99'), null);
   });
 
   test('refuses unsafe values before sending anything (no JQL or path injection)', async () => {
     const fake = createFakeJira();
     const jira = createJiraApi(fake.request);
-    await assert.rejects(jira.findIssueKeyByLabel('x" OR project = SECRET'), JiraApiError);
-    await assert.rejects(jira.getIssueKey('../../admin'), JiraApiError);
+    await assert.rejects(jira.findIssueByLabel('x" OR project = SECRET'), JiraApiError);
+    await assert.rejects(jira.getIssue('../../admin'), JiraApiError);
+    await assert.rejects(jira.setIssueProperty('1/../2', 'blast-radius', {}), JiraApiError);
+    await assert.rejects(jira.setIssueProperty('10001', 'Bad Key', {}), JiraApiError);
+    await assert.rejects(jira.addComment('abc', {}), JiraApiError);
     await assert.rejects(jira.getIssueTypeId('pay'), JiraApiError);
     await assert.rejects(jira.linkIssues('PAY-1', 'nope'), JiraApiError);
     assert.equal(fake.calls.length, 0);
@@ -101,7 +104,7 @@ describe('Jira API client', () => {
 
   test('an unreadable reply fails with status 0', async () => {
     const jira = createJiraApi(async () => ({ ok: true, status: 200, text: async () => '<html>' }));
-    await assert.rejects(jira.getIssueKey('PAY-1'), (error) => error instanceof JiraApiError && error.status === 0);
+    await assert.rejects(jira.getIssue('PAY-1'), (error) => error instanceof JiraApiError && error.status === 0);
   });
 });
 
@@ -168,13 +171,16 @@ describe('creating work items for a PR', () => {
 
     assert.deepEqual(result, {
       assigned: [
-        { consumerId: null, issueKey: 'PAY-1' },
-        { consumerId: 'checkout', issueKey: 'CHK-1' },
-        { consumerId: 'ledger', issueKey: 'LED-1' },
+        { consumerId: null, issueKey: 'PAY-1', issueId: '10001' },
+        { consumerId: 'checkout', issueKey: 'CHK-1', issueId: '10002' },
+        { consumerId: 'ledger', issueKey: 'LED-1', issueId: '10003' },
       ],
       failures: 0,
       complete: true,
     });
+    // Each work item carries the hidden tag the panel's display condition looks for.
+    assert.deepEqual(fake.issues.get('PAY-1').properties[ISSUE_PROPERTY], { version: 1, role: 'provider' });
+    assert.deepEqual(fake.issues.get('CHK-1').properties[ISSUE_PROPERTY], { version: 1, role: 'migration' });
     assert.equal(fake.issues.get('CHK-1').assignee, CHECKOUT_OWNER);
     assert.equal(fake.issues.get('LED-1').assignee, LEDGER_OWNER);
     assert.ok(fake.issues.get('CHK-1').labels.includes(APP_LABEL));
@@ -187,7 +193,7 @@ describe('creating work items for a PR', () => {
   test('a Jira key in the PR title is used as the provider work item', async () => {
     const { fake, sync } = setup({ existing: [{ key: 'PAY-7', project: 'PAY' }] });
     const result = await sync(demoRecord({ pullRequestTitle: 'PAY-7: Simplify refunds' }));
-    assert.deepEqual(result.assigned[0], { consumerId: null, issueKey: 'PAY-7' });
+    assert.deepEqual(result.assigned[0], { consumerId: null, issueKey: 'PAY-7', issueId: '10001' });
     assert.equal([...fake.issues.keys()].filter((key) => key.startsWith('PAY-')).length, 1, 'no new provider item');
   });
 
@@ -215,7 +221,37 @@ describe('creating work items for a PR', () => {
       { consumerId: 'checkout', issueKey: 'CHK-1' },
       { consumerId: 'ledger', issueKey: 'LED-1' },
     ], NOW);
+    assert.equal(needsWorkItems(record), true, 'keys without ids (not tagged yet) still need work');
+    record = applyIssueKeys(record, [
+      { consumerId: null, issueKey: 'PAY-1', issueId: '1' },
+      { consumerId: 'checkout', issueKey: 'CHK-1', issueId: '2' },
+      { consumerId: 'ledger', issueKey: 'LED-1', issueId: '3' },
+    ], NOW);
     assert.equal(needsWorkItems(record), false);
+  });
+
+  test('work items made before tagging existed are tagged on the next check, nothing is created', async () => {
+    const { fake, sync } = setup({
+      existing: [{ key: 'PAY-1', project: 'PAY' }, { key: 'CHK-1', project: 'CHK' }, { key: 'LED-1', project: 'LED' }],
+    });
+    const old = applyIssueKeys(demoRecord(), [
+      { consumerId: null, issueKey: 'PAY-1' },
+      { consumerId: 'checkout', issueKey: 'CHK-1' },
+      { consumerId: 'ledger', issueKey: 'LED-1' },
+    ], NOW);
+    const result = await sync(old);
+    assert.deepEqual(result.assigned.map((a) => `${a.issueKey}=${a.issueId}`),['PAY-1=10001', 'CHK-1=10002', 'LED-1=10003']);
+    assert.equal(fake.issues.size, 3);
+    assert.equal(fake.links.length, 0, 'already linked when they were created');
+    assert.ok([...fake.issues.values()].every((issue) => issue.properties[ISSUE_PROPERTY]));
+  });
+
+  test('if tagging fails, the key is kept but the id is not, so the next check retries the tag', async () => {
+    const { sync } = setup({ fail: ({ method }) => (method === 'PUT' ? 503 : null) });
+    const result = await sync(demoRecord());
+    assert.deepEqual(result.assigned.map((a) => a.issueId), [null, null, null]);
+    assert.equal(result.failures, 3);
+    assert.equal(needsWorkItems(applyIssueKeys(demoRecord(), result.assigned, NOW)), true);
   });
 
   test('no work items when no team is affected, or when the PR is too big to analyse', () => {
@@ -246,7 +282,7 @@ describe('creating work items for a PR', () => {
     const sync = createWorkItemSync({ jira: createJiraApi(fake.request), logger: memoryLogger().logger });
     const record = applyIssueKeys(demoRecord(), first.assigned, NOW);
     const second = await sync(record);
-    assert.deepEqual(second.assigned, [{ consumerId: null, issueKey: 'PAY-1' }]);
+    assert.deepEqual(second.assigned, [{ consumerId: null, issueKey: 'PAY-1', issueId: '10003' }]);
     assert.deepEqual(fake.links.map((l) => `${l.from}->${l.to}`), ['CHK-1->PAY-1', 'LED-1->PAY-1']);
   });
 

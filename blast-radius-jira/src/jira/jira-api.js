@@ -8,8 +8,8 @@
  * unit tested with fake replies.
  *
  * Scopes needed (declared in manifest.yml):
- *   read:jira-work   → getIssue, findIssueKeyByLabel
- *   write:jira-work  → getIssueTypeId (create metadata), createIssue, linkIssues
+ *   read:jira-work   → getIssue, findIssueByLabel
+ *   write:jira-work  → getIssueTypeId (create metadata), createIssue, linkIssues, setIssueProperty, addComment
  *
  * Every value put into a path is checked and URL-encoded here, which is why
  * src/ingest.js may wrap paths with assumeTrustedRoute.
@@ -21,6 +21,10 @@ const ISSUE_KEY = /^[A-Z][A-Z0-9_]{0,9}-[1-9][0-9]{0,8}$/;
 const PROJECT_KEY = /^[A-Z][A-Z0-9_]{0,9}$/;
 /** Our own labels only ever use these characters (safe inside JQL quotes). */
 const LABEL = /^[a-z0-9-]{1,64}$/;
+/** Jira work item id: digits only. Unlike the key, it never changes. */
+const ISSUE_ID = /^[1-9][0-9]{0,17}$/;
+/** Our own issue property keys. */
+const PROPERTY_KEY = /^[a-z0-9-]{1,64}$/;
 /** The link type every Jira site has by default. */
 const LINK_TYPE = 'Relates';
 
@@ -51,6 +55,11 @@ export class JiraApiError extends Error {
 /**
  * Sends a request to a Jira REST path such as "/rest/api/3/issue".
  * @typedef {(path: string, init: { method: string, headers: Record<string, string>, body?: string }) => Promise<ApiResponse>} RequestFn
+ */
+
+/**
+ * A work item's permanent id and its (changeable) key.
+ * @typedef {{ id: string, key: string }} IssueRef
  */
 
 /**
@@ -100,15 +109,14 @@ export function createJiraApi(request) {
   return {
     /**
      * Does this work item exist (and can the app see it)?
-     * Returns its current key (Jira follows moved items to their new key), or null.
+     * Returns its id and current key (Jira follows moved items to their new key), or null.
      * @param {string} key
-     * @returns {Promise<string | null>}
+     * @returns {Promise<IssueRef | null>}
      */
-    async getIssueKey(key) {
+    async getIssue(key) {
       assertMatches(key, ISSUE_KEY, 'work item key');
       try {
-        const issue = await call('GET', `/rest/api/3/issue/${encodeURIComponent(key)}?fields=summary`);
-        return typeof issue?.key === 'string' ? issue.key : null;
+        return toIssueRef(await call('GET', `/rest/api/3/issue/${encodeURIComponent(key)}?fields=summary`));
       } catch (error) {
         if (error instanceof JiraApiError && error.status === 404) return null;
         throw error;
@@ -119,17 +127,29 @@ export function createJiraApi(request) {
      * The oldest work item carrying `label`, or null.
      * Used so a retried check never creates the same work item twice.
      * @param {string} label
-     * @returns {Promise<string | null>}
+     * @returns {Promise<IssueRef | null>}
      */
-    async findIssueKeyByLabel(label) {
+    async findIssueByLabel(label) {
       assertMatches(label, LABEL, 'label');
       const result = await call('POST', '/rest/api/3/search/jql', {
         jql: `labels = "${label}" ORDER BY created ASC`,
         fields: ['summary'],
         maxResults: 1,
       });
-      const key = result?.issues?.[0]?.key;
-      return typeof key === 'string' ? key : null;
+      return result?.issues?.[0] ? toIssueRef(result.issues[0]) : null;
+    },
+
+    /**
+     * Store a small JSON value on a work item (a Jira "issue property").
+     * Blast Radius tags its work items this way so its panel shows only on them.
+     * @param {string} issueId
+     * @param {string} propertyKey
+     * @param {object} value
+     */
+    async setIssueProperty(issueId, propertyKey, value) {
+      assertMatches(issueId, ISSUE_ID, 'work item id');
+      assertMatches(propertyKey, PROPERTY_KEY, 'property key');
+      await call('PUT', `/rest/api/3/issue/${issueId}/properties/${propertyKey}`, value);
     },
 
     /**
@@ -156,7 +176,7 @@ export function createJiraApi(request) {
      * If the assignee can't be assigned in that space, the work item is created
      * unassigned rather than not at all.
      * @param {NewIssue} issue
-     * @returns {Promise<string>}
+     * @returns {Promise<IssueRef>}
      */
     async createIssue(issue) {
       assertMatches(issue.projectKey, PROJECT_KEY, 'space key');
@@ -179,8 +199,17 @@ export function createJiraApi(request) {
         if (!assigneeRejected || !issue.assigneeAccountId) throw error;
         created = await call('POST', '/rest/api/3/issue', { fields: fields(false) });
       }
-      if (typeof created?.key !== 'string') throw new JiraApiError(0, 'Created work item has no key');
-      return created.key;
+      return toIssueRef(created);
+    },
+
+    /**
+     * Add a comment (ADF body) to a work item.
+     * @param {string} issueId
+     * @param {object} body  Atlassian Document Format.
+     */
+    async addComment(issueId, body) {
+      assertMatches(issueId, ISSUE_ID, 'work item id');
+      await call('POST', `/rest/api/3/issue/${issueId}/comment`, { body });
     },
 
     /**
@@ -198,6 +227,20 @@ export function createJiraApi(request) {
       });
     },
   };
+}
+
+/**
+ * Read { id, key } from a Jira reply, checking both look right.
+ * @param {any} issue
+ * @returns {IssueRef}
+ */
+function toIssueRef(issue) {
+  const id = String(issue?.id ?? '');
+  const key = issue?.key;
+  if (!ISSUE_ID.test(id) || typeof key !== 'string' || !ISSUE_KEY.test(key)) {
+    throw new JiraApiError(0, 'Jira returned a work item without a valid id and key');
+  }
+  return { id, key };
 }
 
 /**

@@ -130,6 +130,12 @@ export function createIngestHandler({ secret, stores, now, logger, syncWorkItems
       const latest = (await stores.getRecord(record.repository, record.pullRequestId)) ?? record;
       const updated = applyIssueKeys(latest, assigned, now());
       await stores.saveRecord(updated);
+      // Let each work item's panel find this record.
+      for (const { consumerId, issueId } of assigned) {
+        if (issueId) {
+          await stores.saveIssueLink(issueId, { repository: updated.repository, pullRequestId: updated.pullRequestId, consumerId });
+        }
+      }
       return updated;
     } catch (error) {
       logger.error('workitems.save_failed', {

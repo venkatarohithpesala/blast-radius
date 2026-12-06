@@ -21,6 +21,7 @@
     "src/registry-admin/**/*.js",
     "src/jira/**/*.js",
     "src/work-items/**/*.js",
+    "src/panel/**/*.js",
     "src/ingest.js"
   ]
 }

@@ -8,11 +8,15 @@
  *   2. one migration work item per affected team, in that team's space,
  *      assigned to the team owner and linked to the provider work item.
  *
+ * Each work item is also tagged with a hidden issue property (ISSUE_PROPERTY):
+ * the Blast Radius panel is shown only on work items carrying it. Work items
+ * created before tagging existed get tagged on the next check.
+ *
  * Runs inside the web trigger, while Bitbucket waits for the verdict, so:
  *   - it stops starting new work items after `budgetMs`; whatever is missing is
- *     created on the next check (each check picks up where the last one stopped).
- *     A work item's link is always made right after it is created, so links
- *     are never left behind;
+ *     done on the next check (each check picks up where the last one stopped).
+ *     A work item's link and tag are always made right after it is created, so
+ *     they are never left behind;
  *   - a failure on one work item is logged and the others still go ahead;
  *   - it never throws, and it never changes the verdict. Work items are for
  *     people; the merge check decision depends only on acknowledgements, so a
@@ -22,7 +26,7 @@
  * creating, we search for that label, which covers retries and checks whose
  * record save failed after the work item was created.
  *
- * It returns the keys it found or created; the caller saves them on the record.
+ * It returns the keys and ids it found or created; the caller saves them.
  */
 import { findIssueKey } from '../domain/jira-keys.js';
 import {
@@ -38,8 +42,15 @@ import { JiraApiError } from '../jira/jira-api.js';
 /** Default time budget. The Bitbucket app gives up after 10 s in total. */
 export const DEFAULT_BUDGET_MS = 6_000;
 
+/**
+ * The hidden issue property on every Blast Radius work item. The manifest's
+ * display condition for the panel checks for it, so keep the two in sync.
+ */
+export const ISSUE_PROPERTY = 'blast-radius';
+
 /** @typedef {import('../domain/pr-record.js').PrRecord} PrRecord */
 /** @typedef {import('../domain/pr-record.js').TeamState} TeamState */
+/** @typedef {import('../jira/jira-api.js').IssueRef} IssueRef */
 /** @typedef {ReturnType<typeof import('../jira/jira-api.js').createJiraApi>} JiraApi */
 /**
  * @typedef {{
@@ -50,26 +61,28 @@ export const DEFAULT_BUDGET_MS = 6_000;
  */
 
 /**
- * A work item key to save on the record. consumerId null = provider work item.
- * @typedef {{ consumerId: string | null, issueKey: string }} AssignedKey
+ * A work item to save on the record. consumerId null = provider work item.
+ * issueId is null while the work item is not tagged yet (retried next check).
+ * @typedef {{ consumerId: string | null, issueKey: string, issueId: string | null }} AssignedKey
  */
 
 /**
  * @typedef {Object} SyncResult
- * @property {AssignedKey[]} assigned  Keys found or created in this run.
- * @property {number} failures         Work items that could not be created this time.
+ * @property {AssignedKey[]} assigned  Work items found, created or tagged in this run.
+ * @property {number} failures         Steps that failed this time (retried next check).
  * @property {boolean} complete        false when the time budget ran out.
  */
 
 /**
- * Does this record still need any work item?
+ * Does this record still need any work item (or a tag on one)?
  * @param {PrRecord} record
  */
 export function needsWorkItems(record) {
   if (record.truncated) return false; // too big to analyse: the PR is blocked with a "split it" message
   const active = record.teams.filter((team) => team.active);
   if (active.length === 0) return false;
-  return active.some((team) => !team.issueKey) || (!record.providerIssueKey && record.providerProject !== null);
+  const providerMissing = record.providerProject !== null && (!record.providerIssueKey || !record.providerIssueId);
+  return providerMissing || active.some((team) => !team.issueKey || !team.issueId);
 }
 
 /**
@@ -117,53 +130,95 @@ export function createWorkItemSync({ jira, logger, clock = Date.now, budgetMs = 
       }
     }
 
+    /**
+     * Tag a work item so the panel shows on it, and record it as assigned.
+     * Without a successful tag the id is left null, so the next check retries.
+     * @param {string | null} consumerId
+     * @param {IssueRef} ref
+     */
+    async function tagAndAssign(consumerId, ref) {
+      const role = consumerId === null ? 'provider' : 'migration';
+      const tagged = await attempt('tag', { issueKey: ref.key }, () =>
+        jira.setIssueProperty(ref.id, ISSUE_PROPERTY, { version: 1, role }).then(() => true),
+      );
+      assigned.push({ consumerId, issueKey: ref.key, issueId: tagged ? ref.id : null });
+    }
+
+    /**
+     * Find a work item we created earlier (by label), or create it.
+     * @param {string | null} consumerId
+     * @param {string} projectKey
+     * @param {() => { summary: string, description: object, assigneeAccountId?: string }} content
+     * @returns {Promise<IssueRef>}
+     */
+    async function findOrCreate(consumerId, projectKey, content) {
+      const label = workItemLabel(record, consumerId);
+      const found = await jira.findIssueByLabel(label);
+      if (found) return found;
+      return jira.createIssue({
+        projectKey,
+        issueTypeId: await issueTypeFor(projectKey),
+        labels: [APP_LABEL, label],
+        ...content(),
+      });
+    }
+
     // --- 1. Provider work item ------------------------------------------------
-    let providerKey = record.providerIssueKey;
+    /** @type {IssueRef | null} */
+    let provider = null;
     let providerIsNew = false;
 
-    if (!providerKey && record.providerProject) {
+    if (record.providerIssueKey && record.providerIssueId) {
+      provider = { key: record.providerIssueKey, id: record.providerIssueId };
+    } else if (record.providerIssueKey) {
+      // Created before tagging existed: look up its id and tag it.
+      const key = record.providerIssueKey;
+      provider = await attempt('provider_upgrade', { issueKey: key }, () => jira.getIssue(key));
+      if (provider) await tagAndAssign(null, provider);
+    } else if (record.providerProject) {
       const providerProject = record.providerProject;
-      providerKey = await attempt('provider', { project: providerProject }, async () => {
+      provider = await attempt('provider', { project: providerProject }, async () => {
         // a) "PAY-12" in the PR title or branch, if that work item exists.
         const named = findIssueKey([record.title, record.sourceBranch], providerProject);
         if (named) {
-          const existing = await jira.getIssueKey(named);
+          const existing = await jira.getIssue(named);
           if (existing) return existing;
           logger.warn('workitems.named_issue_missing', { ...ids, issueKey: named });
         }
         // b) One we created earlier (found by its label), or c) a new one.
-        const label = workItemLabel(record, null);
-        const found = await jira.findIssueKeyByLabel(label);
-        if (found) return found;
-        return jira.createIssue({
-          projectKey: providerProject,
-          issueTypeId: await issueTypeFor(providerProject),
+        return findOrCreate(null, providerProject, () => ({
           summary: providerSummary(record),
           description: providerDescription(record),
-          labels: [APP_LABEL, label],
-        });
+        }));
       });
-      if (providerKey) {
+      if (provider) {
         providerIsNew = true;
-        assigned.push({ consumerId: null, issueKey: providerKey });
+        await tagAndAssign(null, provider);
       }
     }
 
     // Migration descriptions mention the provider work item when there is one.
-    const withProvider = { ...record, providerIssueKey: providerKey ?? null };
+    const withProvider = { ...record, providerIssueKey: provider?.key ?? null };
+
+    /**
+     * Link a team's work item to the provider work item (if there is one).
+     * @param {TeamState} team
+     * @param {string} issueKey
+     */
+    const linkToProvider = async (team, issueKey) => {
+      if (!provider) return;
+      const to = provider.key;
+      await attempt('link', { team: team.consumerId }, () => jira.linkIssues(issueKey, to));
+    };
 
     // --- 2. Migration work items ----------------------------------------------
     for (const team of record.teams) {
       if (!team.active) continue;
 
-      if (team.issueKey) {
-        // Created earlier; if the provider work item is new, link it now.
+      if (team.issueKey && team.issueId) {
+        // Done earlier; if the provider work item is new, link it now.
         // (Links are never skipped for time: a skipped link would not be retried.)
-        if (providerIsNew && providerKey) {
-          const from = team.issueKey;
-          const to = providerKey;
-          await attempt('link', { team: team.consumerId }, () => jira.linkIssues(from, to));
-        }
+        if (providerIsNew) await linkToProvider(team, team.issueKey);
         continue;
       }
 
@@ -172,26 +227,25 @@ export function createWorkItemSync({ jira, logger, clock = Date.now, budgetMs = 
         break;
       }
 
-      const issueKey = await attempt('migration', { team: team.consumerId, project: team.project }, async () => {
-        const label = workItemLabel(record, team.consumerId);
-        const found = await jira.findIssueKeyByLabel(label);
-        if (found) return found;
-        return jira.createIssue({
-          projectKey: team.project,
-          issueTypeId: await issueTypeFor(team.project),
+      if (team.issueKey) {
+        // Created before tagging existed: look up its id and tag it.
+        const key = team.issueKey;
+        const existing = await attempt('migration_upgrade', { team: team.consumerId, issueKey: key }, () => jira.getIssue(key));
+        if (existing) await tagAndAssign(team.consumerId, existing);
+        if (providerIsNew) await linkToProvider(team, key);
+        continue;
+      }
+
+      const created = await attempt('migration', { team: team.consumerId, project: team.project }, () =>
+        findOrCreate(team.consumerId, team.project, () => ({
           summary: migrationSummary(withProvider, team),
           description: migrationDescription(withProvider, team),
-          labels: [APP_LABEL, label],
           assigneeAccountId: team.owner,
-        });
-      });
-      if (!issueKey) continue;
-      assigned.push({ consumerId: team.consumerId, issueKey });
-
-      if (providerKey) {
-        const to = providerKey;
-        await attempt('link', { team: team.consumerId }, () => jira.linkIssues(issueKey, to));
-      }
+        })),
+      );
+      if (!created) continue;
+      await tagAndAssign(team.consumerId, created);
+      await linkToProvider(team, created.key);
     }
 
     logger.info('workitems.synced', {

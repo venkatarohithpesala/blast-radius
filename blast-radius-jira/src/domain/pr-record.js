@@ -40,6 +40,7 @@ export const MAX_HISTORY = 50;
  * @property {string} fingerprint   Hash of `changes`; changes → acknowledgement must be renewed.
  * @property {boolean} active       false once the PR no longer affects this team.
  * @property {string | null} issueKey
+ * @property {string | null} [issueId]   Permanent Jira id of the work item (records before 5 Dec lack it).
  * @property {Acknowledgement | null} acknowledgement
  */
 
@@ -59,6 +60,7 @@ export const MAX_HISTORY = 50;
  *                                             Optional: records saved before 5 Dec don't have it.
  * @property {string | null} providerProject   From the registry's API entry.
  * @property {string | null} providerIssueKey
+ * @property {string | null} [providerIssueId]
  * @property {number} totalBreakingChanges
  * @property {boolean} truncated               More changes than were sent.
  * @property {string[]} unregisteredFiles
@@ -134,6 +136,7 @@ export function reconcileRecord(existing, payload, impact, now) {
       fingerprint,
       active: true,
       issueKey: previous?.issueKey ?? null,
+      issueId: previous?.issueId ?? null,
       acknowledgement,
     };
   });
@@ -163,6 +166,7 @@ export function reconcileRecord(existing, payload, impact, now) {
     apiName: impact.apis[0]?.name ?? existing?.apiName ?? null,
     providerProject: impact.apis[0]?.providerProject ?? existing?.providerProject ?? null,
     providerIssueKey: existing?.providerIssueKey ?? null,
+    providerIssueId: existing?.providerIssueId ?? null,
     totalBreakingChanges: payload.totalBreakingChanges,
     truncated: payload.totalBreakingChanges > payload.breakingChanges.length,
     unregisteredFiles: impact.unregisteredFiles,
@@ -210,14 +214,16 @@ export function acknowledge(record, consumerId, accountId, now) {
  * @param {string | null} consumerId  null for the provider work item.
  * @param {string} issueKey
  * @param {Date} now
+ * @param {string | null} [issueId]
  * @returns {PrRecord}
  */
-export function withIssueKey(record, consumerId, issueKey, now) {
+export function withIssueKey(record, consumerId, issueKey, now, issueId = null) {
   const at = now.toISOString();
   if (consumerId === null) {
     return {
       ...record,
       providerIssueKey: issueKey,
+      providerIssueId: issueId,
       history: [...record.history, { at, event: 'provider_issue_linked', detail: `Provider work item ${issueKey}` }].slice(-MAX_HISTORY),
       updatedAt: at,
     };
@@ -225,7 +231,7 @@ export function withIssueKey(record, consumerId, issueKey, now) {
   const team = record.teams.find((candidate) => candidate.consumerId === consumerId);
   return {
     ...record,
-    teams: record.teams.map((candidate) => (candidate.consumerId === consumerId ? { ...candidate, issueKey } : candidate)),
+    teams: record.teams.map((candidate) => (candidate.consumerId === consumerId ? { ...candidate, issueKey, issueId } : candidate)),
     history: [
       ...record.history,
       { at, event: 'migration_issue_created', detail: `${team?.team ?? consumerId}: migration work item ${issueKey}` },
@@ -239,20 +245,35 @@ export function withIssueKey(record, consumerId, issueKey, now) {
  * record. Keys already on the record win (another check got there first), so
  * a key is never overwritten and nothing else on the record is touched.
  *
+ * An id is also filled in for a key the record already has without one
+ * (work items created before ids were stored).
+ *
  * @param {PrRecord} record    Freshly re-read from storage.
- * @param {Array<{ consumerId: string | null, issueKey: string }>} keys
+ * @param {Array<{ consumerId: string | null, issueKey: string, issueId?: string | null }>} keys
  * @param {Date} now
  * @returns {PrRecord}
  */
 export function applyIssueKeys(record, keys, now) {
   let result = record;
-  for (const { consumerId, issueKey } of keys) {
+  for (const { consumerId, issueKey, issueId = null } of keys) {
     if (consumerId === null) {
-      if (!result.providerIssueKey) result = withIssueKey(result, null, issueKey, now);
+      if (!result.providerIssueKey) {
+        result = withIssueKey(result, null, issueKey, now, issueId);
+      } else if (!result.providerIssueId && issueId && result.providerIssueKey === issueKey) {
+        result = { ...result, providerIssueId: issueId };
+      }
       continue;
     }
     const team = result.teams.find((candidate) => candidate.consumerId === consumerId);
-    if (team && !team.issueKey) result = withIssueKey(result, consumerId, issueKey, now);
+    if (!team) continue;
+    if (!team.issueKey) {
+      result = withIssueKey(result, consumerId, issueKey, now, issueId);
+    } else if (!team.issueId && issueId && team.issueKey === issueKey) {
+      result = {
+        ...result,
+        teams: result.teams.map((candidate) => (candidate === team ? { ...team, issueId } : candidate)),
+      };
+    }
   }
   return result;
 }

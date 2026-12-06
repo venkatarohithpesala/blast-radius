@@ -5,6 +5,8 @@
  *
  *   const jira = createFakeJira({ assignable: [CHECKOUT_OWNER] });
  *   createJiraApi(jira.request)
+ *
+ * Work item ids are 10001, 10002, … in creation order.
  */
 
 /** Work item types every demo space offers (like a default software space). */
@@ -24,14 +26,22 @@ const ISSUE_TYPES = [
  * @param {Array<{ key: string, project: string, labels?: string[] }>} [options.existing]  Work items that already exist.
  */
 export function createFakeJira({ projects = ['PAY', 'CHK', 'LED'], assignable = null, fail = () => null, existing = [] } = {}) {
-  /** @type {Map<string, any>} */
+  /** Work items by key. @type {Map<string, any>} */
   const issues = new Map();
   const counters = new Map();
   const links = [];
   const calls = [];
+  let nextId = 10001;
+
+  const add = (issue) => {
+    const stored = { labels: [], properties: {}, comments: [], ...issue, id: String(nextId++) };
+    issues.set(stored.key, stored);
+    return stored;
+  };
+  const byId = (id) => [...issues.values()].find((issue) => issue.id === id);
 
   for (const issue of existing) {
-    issues.set(issue.key, { labels: [], ...issue });
+    add(issue);
     const number = Number(issue.key.split('-')[1]);
     counters.set(issue.project, Math.max(counters.get(issue.project) ?? 0, number));
   }
@@ -41,6 +51,7 @@ export function createFakeJira({ projects = ['PAY', 'CHK', 'LED'], assignable = 
     status,
     text: async () => (data === undefined ? '' : JSON.stringify(data)),
   });
+  const notFound = () => reply(404, { errorMessages: ['Issue does not exist or you do not have permission to see it.'], errors: {} });
 
   async function request(path, init) {
     const body = init.body ? JSON.parse(init.body) : undefined;
@@ -53,13 +64,13 @@ export function createFakeJira({ projects = ['PAY', 'CHK', 'LED'], assignable = 
     let match;
     if (init.method === 'GET' && (match = path.match(/^\/rest\/api\/3\/issue\/([^/?]+)\?fields=summary$/))) {
       const issue = issues.get(decodeURIComponent(match[1]));
-      return issue ? reply(200, { key: issue.key, fields: { summary: issue.summary } }) : reply(404, { errorMessages: ['Issue does not exist or you do not have permission to see it.'], errors: {} });
+      return issue ? reply(200, { id: issue.id, key: issue.key, fields: { summary: issue.summary } }) : notFound();
     }
 
     if (init.method === 'POST' && path === '/rest/api/3/search/jql') {
       const label = body.jql.match(/^labels = "([^"]+)"/)?.[1];
       const found = [...issues.values()].filter((issue) => issue.labels.includes(label));
-      return reply(200, { issues: found.slice(0, body.maxResults).map((issue) => ({ key: issue.key })) });
+      return reply(200, { issues: found.slice(0, body.maxResults).map((issue) => ({ id: issue.id, key: issue.key })) });
     }
 
     if (init.method === 'GET' && (match = path.match(/^\/rest\/api\/3\/issue\/createmeta\/([^/]+)\/issuetypes/))) {
@@ -76,9 +87,8 @@ export function createFakeJira({ projects = ['PAY', 'CHK', 'LED'], assignable = 
       }
       const number = (counters.get(fields.project.key) ?? 0) + 1;
       counters.set(fields.project.key, number);
-      const key = `${fields.project.key}-${number}`;
-      issues.set(key, {
-        key,
+      const issue = add({
+        key: `${fields.project.key}-${number}`,
         project: fields.project.key,
         issueTypeId: fields.issuetype.id,
         summary: fields.summary,
@@ -86,7 +96,22 @@ export function createFakeJira({ projects = ['PAY', 'CHK', 'LED'], assignable = 
         labels: fields.labels ?? [],
         assignee: fields.assignee?.id ?? null,
       });
-      return reply(201, { id: String(10000 + issues.size), key, self: `https://example.atlassian.net/rest/api/3/issue/${key}` });
+      return reply(201, { id: issue.id, key: issue.key, self: `https://example.atlassian.net/rest/api/3/issue/${issue.id}` });
+    }
+
+    if (init.method === 'PUT' && (match = path.match(/^\/rest\/api\/3\/issue\/(\d+)\/properties\/([a-z0-9-]+)$/))) {
+      const issue = byId(match[1]);
+      if (!issue) return notFound();
+      const isNew = !(match[2] in issue.properties);
+      issue.properties[match[2]] = body;
+      return reply(isNew ? 201 : 200);
+    }
+
+    if (init.method === 'POST' && (match = path.match(/^\/rest\/api\/3\/issue\/(\d+)\/comment$/))) {
+      const issue = byId(match[1]);
+      if (!issue) return notFound();
+      issue.comments.push(body.body);
+      return reply(201, { id: String(issue.comments.length) });
     }
 
     if (init.method === 'POST' && path === '/rest/api/3/issueLink') {
@@ -97,5 +122,5 @@ export function createFakeJira({ projects = ['PAY', 'CHK', 'LED'], assignable = 
     return reply(404, { errorMessages: [`fake Jira: no route for ${init.method} ${path}`], errors: {} });
   }
 
-  return { request, issues, links, calls };
+  return { request, issues, links, calls, byId };
 }

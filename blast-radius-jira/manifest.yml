@@ -1,12 +1,22 @@
 modules:
-  jira:issuePanel:
-    - key: blast-radius-jira-hello-world-issue-panel
-      resource: main
+  # Blast Radius panel on work items (right-hand side of the work item view).
+  # Shown only on work items Blast Radius created: they carry the issue
+  # property "blast-radius" (see src/work-items/sync-work-items.js → ISSUE_PROPERTY).
+  jira:issueContext:
+    - key: blast-radius-panel
+      resource: panel
       resolver:
-        function: resolver
+        function: panel-resolver
       render: native
-      title: blast-radius-jira
-      icon: https://developer.atlassian.com/platform/forge/images/icons/issue-panel-icon.svg
+      title: Blast Radius
+      label: Blast Radius
+      # The status badge shown while the panel is collapsed.
+      dynamicProperties:
+        function: panel-status
+      displayConditions:
+        entityPropertyExists:
+          entity: issue
+          propertyKey: blast-radius
   # Jira settings → Apps → Blast Radius. Only Jira administrators can open it.
   jira:adminPage:
     - key: blast-radius-admin
@@ -22,24 +32,26 @@ modules:
       response:
         type: dynamic
   function:
-    - key: resolver
-      handler: index.handler
     - key: ingest
       handler: ingest.handler
     - key: admin-resolver
       handler: admin.handler
+    - key: panel-resolver
+      handler: panel.handler
+    - key: panel-status
+      handler: panel.status
 resources:
-  - key: main
-    path: src/frontend/index.jsx
   - key: admin
     path: src/frontend/admin.jsx
+  - key: panel
+    path: src/frontend/panel.jsx
 permissions:
   scopes:
     # Forge key-value storage: the consumer registry and per-PR records.
     - storage:app
     # Look up work items (a key in the PR title, our labels) — src/jira/jira-api.js.
     - read:jira-work
-    # Create migration + provider work items and link them — src/jira/jira-api.js.
+    # Create work items, link them, tag them, comment on acknowledgement — src/jira/jira-api.js.
     - write:jira-work
 app:
   runtime:

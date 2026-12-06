@@ -117,6 +117,27 @@ export function migrationDescription(record, team) {
   );
 }
 
+/**
+ * The comment added to a migration work item when its owner acknowledges.
+ * Shows in the work item's activity: a permanent, visible audit trail.
+ * @param {PrRecord} record
+ * @param {string} teamName
+ * @param {string} accountId
+ * @returns {object} ADF document
+ */
+export function acknowledgementComment(record, teamName, accountId) {
+  return doc(
+    paragraph(
+      text('✅ '),
+      { type: 'mention', attrs: { id: accountId } },
+      text(` acknowledged the ${apiName(record)} changes for ${teamName} in `),
+      link(pullRequestLabel(record), pullRequestUrl(record)),
+      text('.'),
+    ),
+    footer(),
+  );
+}
+
 // ---------------------------------------------------------------------------
 // Helpers
 
@@ -165,7 +186,7 @@ function plural(count, noun) {
 }
 
 function footer() {
-  return paragraph(em('Created automatically by Blast Radius.'));
+  return paragraph(em('Added automatically by Blast Radius.'));
 }
 
 // --- Minimal ADF builders ---------------------------------------------------

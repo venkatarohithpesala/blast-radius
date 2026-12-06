@@ -5,6 +5,8 @@
  * Keys:
  *   registry                    → the consumer registry (one document)
  *   pr:<repoUuid>:<prId>        → one PR record (see domain/pr-record.js)
+ *   issue:<jiraIssueId>         → which PR record (and team) a work item belongs to,
+ *                                 so the work item panel can find its data
  *
  * The real Forge client (`kvs` from @forge/kvs) is passed in, so this file is
  * unit tested with an in-memory fake. Forge storage requires the `storage:app`
@@ -91,7 +93,53 @@ export function createStores(kv) {
       assertSize(record, `The record for PR #${record.pullRequestId}`);
       await kv.set(recordKey(record.repository, record.pullRequestId), record);
     },
+
+    /**
+     * Which PR record a Jira work item belongs to, or null if it isn't ours.
+     * @param {string} issueId
+     * @returns {Promise<IssueLink | null>}
+     */
+    async getIssueLink(issueId) {
+      if (!ISSUE_ID.test(issueId)) return null;
+      const stored = await kv.get(`issue:${issueId}`);
+      if (stored === undefined || stored === null) return null;
+      if (!looksLikeIssueLink(stored)) throw new StorageError('corrupt', `Stored link for work item ${issueId} is invalid`);
+      return stored;
+    },
+
+    /**
+     * @param {string} issueId
+     * @param {IssueLink} link
+     */
+    async saveIssueLink(issueId, link) {
+      if (!ISSUE_ID.test(issueId)) throw new StorageError('corrupt', 'Invalid work item id');
+      await kv.set(`issue:${issueId}`, link);
+    },
   };
+}
+
+/** Jira work item ids are digits only. */
+const ISSUE_ID = /^[1-9][0-9]{0,17}$/;
+
+/**
+ * @typedef {Object} IssueLink
+ * @property {string} repository        Repository UUID of the PR.
+ * @property {number} pullRequestId
+ * @property {string | null} consumerId  The team, or null for the provider work item.
+ */
+
+/**
+ * @param {unknown} value
+ * @returns {value is IssueLink}
+ */
+function looksLikeIssueLink(value) {
+  if (value === null || typeof value !== 'object') return false;
+  const link = /** @type {Record<string, unknown>} */ (value);
+  return (
+    typeof link.repository === 'string' &&
+    Number.isSafeInteger(link.pullRequestId) &&
+    (link.consumerId === null || typeof link.consumerId === 'string')
+  );
 }
 
 /**
