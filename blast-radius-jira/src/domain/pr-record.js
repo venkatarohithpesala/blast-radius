@@ -28,6 +28,13 @@ export const MAX_HISTORY = 50;
  * @property {string} accountId    Who clicked Acknowledge.
  * @property {string} at           ISO time.
  * @property {string} fingerprint  The team's changes at that moment.
+ * @property {AcknowledgedVia} [via]  Where it was done (missing on acknowledgements before 8 Dec 2026: the panel).
+ */
+
+/**
+ * Where an acknowledgement was made: the Acknowledge button in the work item
+ * panel, or by asking the Blast Radius agent in Rovo chat.
+ * @typedef {'panel' | 'rovo'} AcknowledgedVia
  */
 
 /**
@@ -42,6 +49,9 @@ export const MAX_HISTORY = 50;
  * @property {string | null} issueKey
  * @property {string | null} [issueId]   Permanent Jira id of the work item (records before 5 Dec lack it).
  * @property {Acknowledgement | null} acknowledgement
+ * @property {string | null} [pendingSince]  When the team started waiting to acknowledge its
+ *                                           current changes (ISO). Used for reminders.
+ *                                           Records before 8 Dec 2026 lack it.
  */
 
 /**
@@ -154,8 +164,12 @@ export function reconcileRecord(existing, payload, impact, now) {
     previousTeams.delete(consumer.id);
 
     let acknowledgement = previous?.acknowledgement ?? null;
+    // The wait starts when a team is (newly) affected, or when its
+    // acknowledgement no longer covers its changes. Otherwise it carries on.
+    let pendingSince = previous?.pendingSince ?? null;
     if (!previous || !previous.active) {
       events.push({ at, event: 'team_affected', detail: `${consumer.team} is affected by ${plural(changes.length, 'change')}` });
+      pendingSince = at;
     } else if (acknowledgement && acknowledgement.fingerprint !== fingerprint) {
       if (isSubjectUpgrade(previous, acknowledgement, changes)) {
         acknowledgement = { ...acknowledgement, fingerprint };
@@ -163,6 +177,7 @@ export function reconcileRecord(existing, payload, impact, now) {
         // The team agreed to a different set of changes; they must look again.
         acknowledgement = null;
         events.push({ at, event: 'acknowledgement_reset', detail: `${consumer.team}'s changes were updated; acknowledgement needed again` });
+        pendingSince = at;
       }
     }
 
@@ -177,6 +192,7 @@ export function reconcileRecord(existing, payload, impact, now) {
       issueKey: previous?.issueKey ?? null,
       issueId: previous?.issueId ?? null,
       acknowledgement,
+      pendingSince,
     };
   });
 
@@ -221,11 +237,12 @@ export function reconcileRecord(existing, payload, impact, now) {
  *
  * @param {PrRecord} record
  * @param {string} consumerId
- * @param {string} accountId   The user who clicked Acknowledge.
+ * @param {string} accountId   The user acknowledging (from the Forge context).
  * @param {Date} now
+ * @param {AcknowledgedVia} [via]
  * @returns {{ record: PrRecord, error: null } | { record: null, error: 'unknown_team' | 'not_active' | 'not_owner' | 'already_acknowledged' }}
  */
-export function acknowledge(record, consumerId, accountId, now) {
+export function acknowledge(record, consumerId, accountId, now, via = 'panel') {
   const team = record.teams.find((candidate) => candidate.consumerId === consumerId);
   if (!team) return { record: null, error: 'unknown_team' };
   if (!team.active) return { record: null, error: 'not_active' };
@@ -237,9 +254,12 @@ export function acknowledge(record, consumerId, accountId, now) {
     record: {
       ...record,
       teams: record.teams.map((candidate) =>
-        candidate === team ? { ...team, acknowledgement: { accountId, at, fingerprint: team.fingerprint } } : candidate,
+        candidate === team ? { ...team, acknowledgement: { accountId, at, fingerprint: team.fingerprint, via } } : candidate,
       ),
-      history: [...record.history, { at, event: 'acknowledged', detail: `${team.team} acknowledged` }].slice(-MAX_HISTORY),
+      history: [
+        ...record.history,
+        { at, event: 'acknowledged', detail: `${team.team} acknowledged${via === 'rovo' ? ' in Rovo' : ''}` },
+      ].slice(-MAX_HISTORY),
       updatedAt: at,
     },
     error: null,

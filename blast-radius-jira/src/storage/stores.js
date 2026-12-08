@@ -7,6 +7,12 @@
  *   pr:<repoUuid>:<prId>        → one PR record (see domain/pr-record.js)
  *   issue:<jiraIssueId>         → which PR record (and team) a work item belongs to,
  *                                 so the work item panel can find its data
+ *   reminder:<repoUuid>:<prId>:<teamId>
+ *                               → how many reminders a team got for its current
+ *                                 changes (see reminders/reminders.js). Kept apart
+ *                                 from the PR record, so the daily reminder job
+ *                                 never rewrites a record (and can never undo an
+ *                                 acknowledgement saved at the same moment).
  *
  * The real Forge client (`kvs` from @forge/kvs) is passed in, so this file is
  * unit tested with an in-memory fake. Forge storage requires the `storage:app`
@@ -160,7 +166,61 @@ export function createStores(kv) {
       if (!ISSUE_ID.test(issueId)) throw new StorageError('corrupt', 'Invalid work item id');
       await kv.set(`issue:${issueId}`, link);
     },
+
+    /**
+     * The reminders a team has had for a PR, or null if none yet.
+     * Damaged entries count as "none yet" (worst case: one extra reminder).
+     * @param {string} repositoryUuid
+     * @param {number} pullRequestId
+     * @param {string} consumerId
+     * @returns {Promise<ReminderState | null>}
+     */
+    async getReminder(repositoryUuid, pullRequestId, consumerId) {
+      const stored = await kv.get(reminderKey(repositoryUuid, pullRequestId, consumerId));
+      return looksLikeReminder(stored) ? stored : null;
+    },
+
+    /**
+     * @param {string} repositoryUuid
+     * @param {number} pullRequestId
+     * @param {string} consumerId
+     * @param {ReminderState} state
+     */
+    async saveReminder(repositoryUuid, pullRequestId, consumerId, state) {
+      await kv.set(reminderKey(repositoryUuid, pullRequestId, consumerId), state);
+    },
   };
+}
+
+/**
+ * @typedef {Object} ReminderState
+ * @property {string} fingerprint  The team's changes the reminders were about.
+ * @property {number} sent         Reminders sent for those changes.
+ * @property {string} lastAt       When the last one was sent (ISO).
+ */
+
+/**
+ * @param {string} repositoryUuid
+ * @param {number} pullRequestId
+ * @param {string} consumerId  A registry id: lower-case letters, digits and "-".
+ */
+export function reminderKey(repositoryUuid, pullRequestId, consumerId) {
+  return `reminder:${repositoryUuid.replace(/[{}]/g, '')}:${pullRequestId}:${consumerId}`;
+}
+
+/**
+ * @param {unknown} value
+ * @returns {value is ReminderState}
+ */
+function looksLikeReminder(value) {
+  if (value === null || typeof value !== 'object') return false;
+  const state = /** @type {Record<string, unknown>} */ (value);
+  return (
+    typeof state.fingerprint === 'string' &&
+    Number.isSafeInteger(state.sent) &&
+    typeof state.lastAt === 'string' &&
+    !Number.isNaN(Date.parse(state.lastAt))
+  );
 }
 
 /** Jira work item ids are digits only. */

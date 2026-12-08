@@ -9,6 +9,10 @@
  *   draftMigrationNote       "Draft a migration note for Ledger"
  *   pendingAcknowledgements  "What do I need to acknowledge?"
  *
+ * Plus the helpers behind the one action that changes something,
+ * "acknowledge-change" (findWorkItem, acknowledgementAnswer); the change itself
+ * is made by the panel's tested acknowledge logic (src/rovo/actions.js).
+ *
  * Every answer has a one-line `summary` (the agent can quote it) plus the
  * structured facts it is based on. Lists are capped so answers stay small.
  * Errors are returned as { error } with a message written for the person
@@ -415,6 +419,86 @@ export function pendingAcknowledgements(registry, records, { team, accountId }) 
       items.length === 0
         ? `Nothing to acknowledge for ${teams.map((t) => t.team).join(', ')}.`
         : `${plural(items.length, 'acknowledgement')} waiting: ${items.map((i) => `${i.team} for PR #${i.pullRequest.id}${i.workItem ? ` (${i.workItem})` : ''}`).join('; ')}.`,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Acknowledging from Rovo
+
+/** A Jira work item key, e.g. "LED-1". */
+const WORK_ITEM_KEY = /^[A-Z][A-Z0-9_]{0,9}-[1-9][0-9]{0,8}$/;
+
+/**
+ * Read the work item key the person gave: "LED-1", "led-1", "`LED-1`",
+ * "LED-1." or a work item link (".../browse/LED-1"). Null when it isn't one.
+ * @param {unknown} value
+ * @returns {string | null}
+ */
+export function parseWorkItemKey(value) {
+  if (typeof value !== 'string') return null;
+  const cleaned = value.trim().replace(/^["'`]+|["'`.,;:!?]+$/g, '').toUpperCase();
+  const key = cleaned.match(/\/BROWSE\/([A-Z][A-Z0-9_]{0,9}-[1-9][0-9]{0,8})(?![0-9])/)?.[1] ?? cleaned;
+  return WORK_ITEM_KEY.test(key) ? key : null;
+}
+
+/**
+ * Which PR (and team) a work item belongs to. Records are newest first, so a
+ * key is matched to the most recently checked PR.
+ * @param {PrRecord[]} records
+ * @param {string} key
+ * @returns {{ record: PrRecord, team: TeamState } | { record: PrRecord, team: null } | null}
+ *          team null = it is the provider work item.
+ */
+export function findWorkItem(records, key) {
+  for (const record of records) {
+    const team = record.teams.find((candidate) => candidate.issueKey === key);
+    if (team) return { record, team };
+    if (record.providerIssueKey === key) return { record, team: null };
+  }
+  return null;
+}
+
+/**
+ * Explain that the provider work item can't be acknowledged, and where to go instead.
+ * @param {PrRecord} record
+ * @param {string} key
+ */
+export function providerWorkItemError(record, key) {
+  const items = record.teams.filter((team) => team.active && team.issueKey).map((team) => `${team.team} (${team.issueKey})`);
+  return `${key} is the provider work item for PR #${record.pullRequestId}. Each affected team acknowledges on its own migration work item${items.length > 0 ? `: ${items.join(', ')}` : ''}.`;
+}
+
+/**
+ * The answer after an acknowledgement (or when it had already been made).
+ * @param {PrRecord} record     The record as saved after acknowledging.
+ * @param {string} consumerId
+ * @param {string} key          The migration work item, e.g. "LED-1".
+ * @param {boolean} acknowledgedNow
+ */
+export function acknowledgementAnswer(record, consumerId, key, acknowledgedNow) {
+  const state = record.teams.find((team) => team.consumerId === consumerId);
+  const teams = teamStatuses(record);
+  const waiting = teams.filter((team) => !team.acknowledged);
+  const name = state?.team ?? consumerId;
+  const pr = `${record.repositoryName} PR #${record.pullRequestId}`;
+
+  const first = acknowledgedNow
+    ? `Done: ${name} acknowledged the ${record.apiName || 'API'} changes in ${pr} (${key}).`
+    : `${name} had already acknowledged these changes${state?.acknowledgement ? ` on ${state.acknowledgement.at.slice(0, 10)}` : ''}, so nothing was changed.`;
+  const next =
+    waiting.length > 0
+      ? `Still waiting for ${waiting.map((team) => (team.workItem ? `${team.team} (${team.workItem})` : team.team)).join(', ')}.`
+      : 'Every affected team has acknowledged, so the Blast Radius check on the pull request passes on its next run (a push, or Rerun in Bitbucket).';
+
+  return {
+    acknowledged: true,
+    acknowledgedNow,
+    team: name,
+    workItem: key,
+    pullRequest: pullRequestFacts(record),
+    teams,
+    allAcknowledged: waiting.length === 0,
+    summary: `${first} ${next}`,
   };
 }
 

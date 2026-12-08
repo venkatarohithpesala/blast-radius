@@ -101,20 +101,25 @@ export function createPanelActions({ stores, now, jira = null, logger = { info()
     /**
      * The owner acknowledges this team's changes.
      * Re-reads the record first, so it acts on the latest state.
+     *
+     * Used by the panel's Acknowledge button AND by the Rovo action
+     * "acknowledge-change" (src/rovo/actions.js), so both make exactly the
+     * same checks, save the same way and add the same comment.
      * @param {string} issueId
      * @param {string} accountId
-     * @returns {Promise<{ ok: true, view: PanelView, acknowledgedNow: boolean } | { ok: false, error: string }>}
+     * @param {{ via?: 'panel' | 'rovo' }} [options]
+     * @returns {Promise<{ ok: true, view: PanelView, record: PrRecord, acknowledgedNow: boolean } | { ok: false, error: string }>}
      */
-    async acknowledge(issueId, accountId) {
+    async acknowledge(issueId, accountId, { via = 'panel' } = {}) {
       const found = await lookup(issueId);
       if (!found) return { ok: false, error: ACK_ERRORS.not_found };
       const { record, link } = found;
       if (link.consumerId === null) return { ok: false, error: ACK_ERRORS.provider };
 
-      const result = acknowledge(record, link.consumerId, accountId, now());
+      const result = acknowledge(record, link.consumerId, accountId, now(), via);
       if (result.error === 'already_acknowledged') {
         // Clicked twice, or in two tabs: not an error, just show the current state.
-        return { ok: true, view: toView(record, link.consumerId, accountId), acknowledgedNow: false };
+        return { ok: true, view: toView(record, link.consumerId, accountId), record, acknowledgedNow: false };
       }
       if (!result.record) return { ok: false, error: ACK_ERRORS[result.error] };
 
@@ -126,18 +131,19 @@ export function createPanelActions({ stores, now, jira = null, logger = { info()
         team: link.consumerId,
         repositoryName: record.repositoryName,
         pullRequestId: record.pullRequestId,
+        via,
       });
 
       // A visible comment on the work item as well. Best effort: the
       // acknowledgement is already saved, so a failed comment changes nothing.
       if (jira && view.team) {
         try {
-          await jira.addComment(issueId, acknowledgementComment(result.record, view.team.name, accountId));
+          await jira.addComment(issueId, acknowledgementComment(result.record, view.team.name, accountId, via));
         } catch (error) {
           logger.warn('panel.comment_failed', { issueId, errorMessage: error instanceof Error ? error.message : String(error) });
         }
       }
-      return { ok: true, view, acknowledgedNow: true };
+      return { ok: true, view, record: result.record, acknowledgedNow: true };
     },
 
     /**

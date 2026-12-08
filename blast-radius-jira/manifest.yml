@@ -29,6 +29,8 @@ modules:
   # Five read-only actions (src/rovo.js → src/rovo/actions.js). The same
   # actions power the Rovo agent below AND the MCP server (rovo:mcp), so
   # people in Rovo chat and coding agents (Claude Code, Cursor) get the same answers.
+  # A sixth, acknowledge-change, changes data and is for the Rovo agent only:
+  # a person signs off for their own team; coding agents never can.
   action:
     - key: who-consumes
       name: Who consumes an API operation
@@ -120,6 +122,20 @@ modules:
           type: string
           required: false
           description: Optional team name, id or Jira space key. Leave empty for the asking user's own teams.
+    - key: acknowledge-change
+      name: Acknowledge breaking changes
+      function: rovo-acknowledge
+      # UPDATE: it changes data, so Rovo asks the user to confirm before it runs.
+      actionVerb: UPDATE
+      description: >-
+        Acknowledges, for the asking user, the breaking API changes on their team's migration work item
+        (for example LED-1), which unblocks the pull request. Only the team's registered owner can do this.
+      inputs:
+        workItem:
+          title: Work item
+          type: string
+          required: true
+          description: The team's migration work item key, for example "LED-1".
   rovo:agent:
     - key: blast-radius-agent
       name: Blast Radius
@@ -136,6 +152,7 @@ modules:
         - check-contract-change
         - draft-migration-note
         - pending-acknowledgements
+        - acknowledge-change
       skills:
         - api-contract-impact
   # The MCP server: external clients connect to https://mcp.atlassian.com/forge/<app id>.
@@ -160,6 +177,11 @@ modules:
           - check-contract-change
           - draft-migration-note
           - pending-acknowledgements
+  # Once a day: remind teams that still block a pull request (src/reminders.js).
+  scheduledTrigger:
+    - key: blast-reminders
+      function: send-reminders
+      interval: day
   webtrigger:
     - key: blast-ingest
       function: ingest
@@ -185,6 +207,10 @@ modules:
       handler: rovo.draftMigrationNote
     - key: rovo-pending-acks
       handler: rovo.pendingAcknowledgements
+    - key: rovo-acknowledge
+      handler: rovo.acknowledgeChange
+    - key: send-reminders
+      handler: reminders.run
 resources:
   - key: admin
     path: src/frontend/admin.jsx
@@ -199,7 +225,8 @@ permissions:
     - storage:app
     # Look up work items (a key in the PR title, our labels) — src/jira/jira-api.js.
     - read:jira-work
-    # Create work items, link them, tag them, comment on acknowledgement — src/jira/jira-api.js.
+    # Create work items, link them, tag them, comment on acknowledgement and
+    # post daily reminders — src/jira/jira-api.js.
     - write:jira-work
 app:
   # Required for apps with rovo:mcp / rovo:skill (enforced from 5 Jan 2027).

@@ -63,7 +63,11 @@ function define(name, run) {
 }
 
 define('getPanel', async (issueId, accountId) => ({ ok: true, view: await actions.load(issueId, accountId) }));
-define('acknowledge', async (issueId, accountId) => actions.acknowledge(issueId, accountId));
+define('acknowledge', async (issueId, accountId) => {
+  const result = await actions.acknowledge(issueId, accountId);
+  // The browser only needs the view; the full stored record stays on the server.
+  return result.ok ? { ok: true, view: result.view, acknowledgedNow: result.acknowledgedNow } : result;
+});
 
 export const handler = resolver.getDefinitions();
 

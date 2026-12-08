@@ -123,17 +123,49 @@ export function migrationDescription(record, team) {
  * @param {PrRecord} record
  * @param {string} teamName
  * @param {string} accountId
+ * @param {'panel' | 'rovo'} [via]  Where the owner acknowledged.
  * @returns {object} ADF document
  */
-export function acknowledgementComment(record, teamName, accountId) {
+export function acknowledgementComment(record, teamName, accountId, via = 'panel') {
   return doc(
     paragraph(
       text('✅ '),
-      { type: 'mention', attrs: { id: accountId } },
+      mention(accountId),
       text(` acknowledged the ${apiName(record)} changes for ${teamName} in `),
       link(pullRequestLabel(record), pullRequestUrl(record)),
-      text('.'),
+      text(via === 'rovo' ? ', by asking the Blast Radius agent in Rovo.' : '.'),
     ),
+    footer(),
+  );
+}
+
+/**
+ * The daily reminder on a migration work item whose team has not acknowledged
+ * yet. It @mentions the team owner, so Jira notifies them.
+ *
+ * @param {PrRecord} record
+ * @param {TeamState} team
+ * @param {Object} details
+ * @param {number} details.waitingDays  Whole days since the team started waiting (at least 1).
+ * @param {number} details.number       Which reminder this is for these changes (1, 2, …).
+ * @param {number} details.max          The last reminder number that will be sent.
+ * @returns {object} ADF document
+ */
+export function reminderComment(record, team, { waitingDays, number, max }) {
+  return doc(
+    paragraph(
+      text(`⏰ Reminder ${number} of ${max}: `),
+      mention(team.owner),
+      text(`, ${team.team} has not acknowledged the ${apiName(record)} changes in `),
+      link(pullRequestLabel(record), pullRequestUrl(record)),
+      text(` yet (waiting ${plural(waitingDays, 'day')}). Its Blast Radius check does not pass until every affected team has acknowledged.`),
+    ),
+    paragraph(
+      text('Review what breaks in the Blast Radius panel on this work item, then click '),
+      strong('Acknowledge'),
+      text(team.issueKey ? `. You can also ask the Blast Radius agent in Rovo to "acknowledge ${team.issueKey}".` : '.'),
+    ),
+    ...(number >= max ? [paragraph(text('This is the last automatic reminder for these changes.'))] : []),
     footer(),
   );
 }
@@ -228,6 +260,10 @@ function em(value) {
 /** @param {string} value */
 function code(value) {
   return { type: 'text', text: value, marks: [{ type: 'code' }] };
+}
+/** An @mention: Jira notifies the person. @param {string} accountId */
+function mention(accountId) {
+  return { type: 'mention', attrs: { id: accountId } };
 }
 /** @param {string} value @param {string} href */
 function link(value, href) {

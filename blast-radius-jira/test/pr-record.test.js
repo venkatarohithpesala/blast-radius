@@ -142,8 +142,10 @@ describe('acknowledge', () => {
       accountId: CHECKOUT_OWNER,
       at: T2.toISOString(),
       fingerprint: team(record, 'checkout').fingerprint,
+      via: 'panel',
     });
     assert.equal(acked.history.at(-1).event, 'acknowledged');
+    assert.equal(acked.history.at(-1).detail, 'Checkout acknowledged');
     assert.equal(acknowledge(acked, 'checkout', CHECKOUT_OWNER, T3).error, 'already_acknowledged');
   });
 
@@ -291,5 +293,44 @@ describe('acknowledgements survive rewording, not real changes', () => {
     const bad = validatePayload(demoPayload({ breakingChanges: [{ ...DEMO_CHANGES[0], subject: 42 }] }));
     assert.equal(bad.payload, null);
     assert.match(bad.errors.join(' '), /subject/);
+  });
+});
+
+describe('how long a team has been waiting (for reminders)', () => {
+  const T4 = new Date('2026-12-05T12:00:00Z');
+
+  test('the wait starts when a team is first affected and carries on over pushes', () => {
+    let record = check(null, {}, T1);
+    assert.equal(team(record, 'checkout').pendingSince, T1.toISOString());
+    record = check(record, { sourceCommit: 'ffff0000aaaa' }, T2);
+    assert.equal(team(record, 'checkout').pendingSince, T1.toISOString());
+  });
+
+  test('a reset acknowledgement starts a new wait', () => {
+    let record = check(null, {}, T1);
+    record = acknowledge(record, 'checkout', CHECKOUT_OWNER, T2).record;
+    record = check(record, { breakingChanges: DEMO_CHANGES.slice(0, 2), totalBreakingChanges: 2 }, T4);
+    assert.equal(isAcknowledged(team(record, 'checkout')), false);
+    assert.equal(team(record, 'checkout').pendingSince, T4.toISOString());
+  });
+
+  test('a team affected again starts a new wait', () => {
+    const first = check(null, {}, T1);
+    const without = check(first, { breakingChanges: DEMO_CHANGES.filter((c) => c.path === '/refunds'), totalBreakingChanges: 2 }, T2);
+    const back = check(without, {}, T4);
+    assert.equal(team(back, 'ledger').pendingSince, T4.toISOString());
+  });
+
+  test('records saved before pendingSince existed keep null until the team starts a new wait', () => {
+    const old = check(null, {}, T1);
+    const legacy = { ...old, teams: old.teams.map(({ pendingSince, ...rest }) => rest) };
+    assert.equal(team(check(legacy, {}, T2), 'checkout').pendingSince, null);
+  });
+
+  test('an acknowledgement made in Rovo says so in the history', () => {
+    const record = check(null, {}, T1);
+    const { record: acked } = acknowledge(record, 'ledger', LEDGER_OWNER, T2, 'rovo');
+    assert.equal(team(acked, 'ledger').acknowledgement.via, 'rovo');
+    assert.equal(acked.history.at(-1).detail, 'Ledger acknowledged in Rovo');
   });
 });
