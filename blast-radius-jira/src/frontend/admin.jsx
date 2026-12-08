@@ -1,10 +1,11 @@
 /**
  * Blast Radius admin page (Jira settings → Apps → Blast Radius).
  *
- * Three tabs:
- *   1. Registry      – what Blast Radius currently knows: APIs and the teams that use them.
- *   2. Import/export – edit the registry as YAML: Check (validate, preview) then Save.
- *   3. Account IDs   – pick a person to get the account ID the registry needs for "owner".
+ * Four tabs:
+ *   1. Bitbucket connection – create the code that pairs a Bitbucket workspace with this site.
+ *   2. Registry      – what Blast Radius currently knows: APIs and the teams that use them.
+ *   3. Import/export – edit the registry as YAML: Check (validate, preview) then Save.
+ *   4. Account IDs   – pick a person to get the account ID the registry needs for "owner".
  *
  * Only UI Kit components from @forge/react are used (no HTML elements), so the
  * page follows Atlassian's design system, light/dark themes and accessibility.
@@ -22,10 +23,12 @@ import ForgeReconciler, {
   Label,
   List,
   ListItem,
+  LoadingButton,
   Lozenge,
   SectionMessage,
   Spinner,
   Stack,
+  Strong,
   Tab,
   TabList,
   TabPanel,
@@ -122,10 +125,17 @@ const App = () => {
 
       <Tabs id="blast-radius-admin-tabs">
         <TabList>
+          <Tab>Bitbucket connection</Tab>
           <Tab>Registry</Tab>
           <Tab>Import / export</Tab>
           <Tab>Find account IDs</Tab>
         </TabList>
+
+        <TabPanel>
+          <Box paddingBlock="space.200">
+            <ConnectionTab />
+          </Box>
+        </TabPanel>
 
         <TabPanel>
           <Box paddingBlock="space.200">
@@ -202,6 +212,216 @@ const App = () => {
     </Stack>
   );
 };
+
+/** What each kind of verified message from Bitbucket was, in words. */
+const MESSAGE_LABELS = {
+  pull_request_check: 'a pull request check',
+  pull_request_closed: 'a pull request merged or declined',
+  connection_test: 'a connection test',
+  other: 'a message',
+};
+
+/**
+ * Pair a Bitbucket workspace with this site: create a one-time connection
+ * code, see whether Bitbucket is really sending signed messages, disconnect.
+ * The code is shown once, right after it is created, and never again.
+ */
+const ConnectionTab = () => {
+  const [status, setStatus] = useState(null);
+  const [code, setCode] = useState(null); // only right after "Create"
+  const [busy, setBusy] = useState(null); // 'create' | 'disconnect' | null
+  const [confirm, setConfirm] = useState(null); // 'replace' | 'disconnect' | null
+  const [error, setError] = useState(null);
+
+  const call = async (name, kind) => {
+    setBusy(kind);
+    setError(null);
+    setConfirm(null);
+    try {
+      const response = await invoke(name);
+      if (!response?.ok) throw new Error(response?.errors?.[0] ?? 'Something went wrong. Please try again.');
+      setStatus(response.status);
+      return response;
+    } catch (failure) {
+      setError(failure.message);
+      return null;
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  useEffect(() => {
+    call('loadConnection', null);
+  }, []);
+
+  const create = async () => {
+    const response = await call('createConnectionCode', 'create');
+    if (response) setCode(response.code);
+  };
+  const disconnect = async () => {
+    setCode(null);
+    await call('disconnectBitbucket', 'disconnect');
+  };
+
+  if (!status) {
+    return error ? (
+      <SectionMessage appearance="error" title={error} />
+    ) : (
+      <Inline space="space.100" alignBlock="center">
+        <Spinner label="Loading the connection" />
+        <Text>Loading…</Text>
+      </Inline>
+    );
+  }
+
+  const last = status.lastMessage;
+  const state = status.code
+    ? last
+      ? { appearance: 'success', label: 'Connected' }
+      : { appearance: 'inprogress', label: 'Waiting for Bitbucket' }
+    : status.usingAppVariable
+      ? { appearance: 'success', label: "Connected (developer's setup)" }
+      : { appearance: 'default', label: 'Not connected' };
+
+  return (
+    <Stack space="space.300">
+      <Stack space="space.100">
+        <Inline space="space.100" alignBlock="center">
+          <Text>
+            <Strong>Status</Strong>
+          </Text>
+          <Lozenge appearance={state.appearance}>{state.label}</Lozenge>
+        </Inline>
+        {last && (
+          <Text>
+            Last message from Bitbucket: {MESSAGE_LABELS[last.type] ?? MESSAGE_LABELS.other}, {timeAgo(last.at)}.
+          </Text>
+        )}
+        {status.code && !last && (
+          <Text>A code was created {timeAgo(status.code.createdAt)}. Paste it in Bitbucket to finish connecting.</Text>
+        )}
+        {!status.code && status.usingAppVariable && (
+          <Text>
+            This site uses the secret from the app's Forge variables. Create a connection code to give it its own secret.
+          </Text>
+        )}
+      </Stack>
+
+      <Stack space="space.100">
+        <Text>Blast Radius for Bitbucket checks pull requests and asks this site which teams are affected. To connect a workspace:</Text>
+        <List type="ordered">
+          <ListItem>Install Blast Radius for Bitbucket in your Bitbucket workspace.</ListItem>
+          <ListItem>
+            <Text>
+              Click <Strong>Create connection code</Strong> below and copy the code.
+            </Text>
+          </ListItem>
+          <ListItem>
+            <Text>
+              In Bitbucket, open <Strong>Workspace settings → Blast Radius</Strong> (under Forge apps), paste the code and
+              click <Strong>Save and test</Strong>.
+            </Text>
+          </ListItem>
+          <ListItem>
+            <Text>
+              Turn on the merge check in <Strong>Workspace settings → Custom merge checks</Strong>.
+            </Text>
+          </ListItem>
+        </List>
+      </Stack>
+
+      {code && (
+        <SectionMessage appearance="success" title="Copy this code now: for security, it is shown only once">
+          <Stack space="space.100">
+            <Text>Click in the box, press Ctrl+A (⌘A on a Mac), then Ctrl+C (⌘C) to copy it.</Text>
+            <TextArea
+              id="connection-code"
+              name="connection-code"
+              value={code}
+              isReadOnly
+              isMonospaced
+              minimumRows={3}
+              spellCheck={false}
+              aria-label="Connection code"
+            />
+            <Text>Anyone with this code can send pull request results to this site. Don't share it outside your admins.</Text>
+          </Stack>
+        </SectionMessage>
+      )}
+
+      {confirm === 'replace' && (
+        <SectionMessage appearance="warning" title="Create a new code?">
+          <Stack space="space.100">
+            <Text>
+              The current code stops working right away. Bitbucket checks fail until the new code is pasted there.
+            </Text>
+            <ButtonGroup label="Confirm new code">
+              <Button appearance="warning" onClick={create}>
+                Create a new code
+              </Button>
+              <Button appearance="subtle" onClick={() => setConfirm(null)}>
+                Cancel
+              </Button>
+            </ButtonGroup>
+          </Stack>
+        </SectionMessage>
+      )}
+      {confirm === 'disconnect' && (
+        <SectionMessage appearance="warning" title="Disconnect Bitbucket?">
+          <Stack space="space.100">
+            <Text>Blast Radius refuses every message from Bitbucket until a new code is created and pasted there.</Text>
+            <ButtonGroup label="Confirm disconnect">
+              <Button appearance="warning" onClick={disconnect}>
+                Disconnect
+              </Button>
+              <Button appearance="subtle" onClick={() => setConfirm(null)}>
+                Cancel
+              </Button>
+            </ButtonGroup>
+          </Stack>
+        </SectionMessage>
+      )}
+
+      {!confirm && (
+        <Inline space="space.100" alignBlock="center">
+          {status.code ? (
+            <Button onClick={() => setConfirm('replace')} isDisabled={busy !== null}>
+              Create a new code
+            </Button>
+          ) : (
+            <LoadingButton appearance="primary" onClick={create} isLoading={busy === 'create'} isDisabled={busy !== null}>
+              Create connection code
+            </LoadingButton>
+          )}
+          {status.code && (
+            <LoadingButton
+              appearance="subtle"
+              onClick={() => setConfirm('disconnect')}
+              isLoading={busy === 'disconnect'}
+              isDisabled={busy !== null}
+            >
+              Disconnect
+            </LoadingButton>
+          )}
+          <LoadingButton appearance="subtle" onClick={() => call('loadConnection', null)} isDisabled={busy !== null}>
+            Refresh status
+          </LoadingButton>
+        </Inline>
+      )}
+
+      {error && <SectionMessage appearance="error" title={error} />}
+    </Stack>
+  );
+};
+
+/** "just now", "5 minutes ago", "3 hours ago", "2 days ago". */
+function timeAgo(iso) {
+  const seconds = Math.max(0, (Date.now() - Date.parse(iso)) / 1000);
+  if (seconds < 60) return 'just now';
+  const [value, unit] =
+    seconds < 3600 ? [Math.floor(seconds / 60), 'minute'] : seconds < 86400 ? [Math.floor(seconds / 3600), 'hour'] : [Math.floor(seconds / 86400), 'day'];
+  return `${value} ${unit}${value === 1 ? '' : 's'} ago`;
+}
 
 /** Tables of the saved registry, or an empty state. */
 const RegistryView = ({ summary }) => {

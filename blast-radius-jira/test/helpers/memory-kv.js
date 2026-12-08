@@ -40,13 +40,29 @@ export function createMemoryKv(initial = {}) {
     return builder;
   }
 
+  // Secret storage is separate, like Forge's: never returned by query().
+  const secrets = new Map();
+
   return {
     data,
+    secrets,
     async get(key) {
       return data.has(key) ? structuredClone(data.get(key)) : undefined;
     },
     async set(key, value) {
       data.set(key, structuredClone(value));
+    },
+    async delete(key) {
+      data.delete(key);
+    },
+    async getSecret(key) {
+      return secrets.has(key) ? structuredClone(secrets.get(key)) : undefined;
+    },
+    async setSecret(key, value) {
+      secrets.set(key, structuredClone(value));
+    },
+    async deleteSecret(key) {
+      secrets.delete(key);
     },
     query,
   };

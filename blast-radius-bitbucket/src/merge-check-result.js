@@ -113,6 +113,19 @@ function joinNames(names) {
 }
 
 /**
+ * Result when a PR breaks an API but this workspace isn't connected to Jira,
+ * so nobody can say which teams are affected.
+ * @param {number} count  Breaking changes found.
+ * @returns {MergeCheckResult}
+ */
+export function notConnectedResult(count) {
+  return fail(
+    `Blast Radius found ${plural(count, 'breaking API change')}, but this workspace isn't connected to Jira yet, ` +
+      'so it can\'t tell which teams are affected. A workspace admin can connect it in Workspace settings → Blast Radius.',
+  );
+}
+
+/**
  * Result when the check couldn't run. Picks a message by error type.
  * @param {unknown} error
  * @returns {MergeCheckResult}
@@ -131,7 +144,9 @@ export function buildErrorResult(error) {
   }
   if (error instanceof JiraClientError) {
     if (error.reason === 'http_error' && error.status === 401) {
-      return fail('Jira rejected the request. Ask an admin to check that both apps use the same shared secret.');
+      return fail(
+        'Jira rejected the request: the connection code was replaced or removed. A workspace admin can paste a new code in Workspace settings → Blast Radius.',
+      );
     }
     if (error.reason === 'timeout' || error.reason === 'unreachable') {
       return fail("Blast Radius couldn't reach Jira. Re-run the check.");

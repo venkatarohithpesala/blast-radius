@@ -14,6 +14,11 @@
  * "pull_request_closed"), sent when a PR is merged or declined: the record is
  * marked closed, and comments tell the affected teams what that means for them.
  *
+ * And "connection test" messages (type "connection_test"), sent by the
+ * Bitbucket app's settings page when a workspace admin pastes a connection
+ * code: we reply with the APIs this site watches. The signature check is the
+ * real test; see src/connection/connection.js.
+ *
  * Step 5 never decides the verdict: if Jira is down, the work items are created
  * on a later check and the PR stays blocked until teams acknowledge.
  *
@@ -30,6 +35,11 @@ import { reconcileRecord, applyIssueKeys, markClosed } from '../domain/pr-record
 import { mergedEarlyComment, declinedComment, providerClosedComment } from '../work-items/content.js';
 import { buildVerdict } from '../domain/verdict.js';
 import { needsWorkItems } from '../work-items/sync-work-items.js';
+
+/** Message type sent by the Bitbucket settings page (Bitbucket: jira-client.js). */
+export const CONNECTION_TEST_TYPE = 'connection_test';
+/** The connection test lists at most this many APIs. */
+const MAX_APIS_IN_TEST_REPLY = 50;
 
 /** @typedef {ReturnType<typeof import('../storage/stores.js').createStores>} Stores */
 /** @typedef {import('../domain/pr-record.js').PrRecord} PrRecord */
@@ -49,7 +59,12 @@ import { needsWorkItems } from '../work-items/sync-work-items.js';
 
 /**
  * @param {Object} deps
- * @param {string | undefined} deps.secret   BLAST_SHARED_SECRET.
+ * @param {string | undefined} [deps.secret]   A fixed signing secret (tests).
+ * @param {() => Promise<string | undefined>} [deps.getSecret]
+ *        Reads the signing secret on each request (Forge: this site's connection
+ *        code secret, else BLAST_SHARED_SECRET). Takes precedence over `secret`.
+ * @param {{ recordMessage(type: unknown): Promise<void> } | null} [deps.connection]
+ *        Notes each verified message, for the admin page's connection status.
  * @param {Stores} deps.stores
  * @param {() => Date} deps.now
  * @param {Logger} deps.logger
@@ -58,8 +73,15 @@ import { needsWorkItems } from '../work-items/sync-work-items.js';
  *        Posts the "merged / declined" comments; null = don't.
  * @returns {(event: any) => Promise<WebTriggerResponse>}
  */
-export function createIngestHandler({ secret, stores, now, logger, syncWorkItems = null, jira = null }) {
+export function createIngestHandler({ secret: fixedSecret, getSecret, connection = null, stores, now, logger, syncWorkItems = null, jira = null }) {
   return async function handleIngest(event) {
+    let secret;
+    try {
+      secret = getSecret ? await getSecret() : fixedSecret;
+    } catch (error) {
+      logger.error('ingest.secret_read_failed', { errorName: error instanceof Error ? error.name : typeof error });
+      return reply(500, { error: 'internal_error' });
+    }
     if (!secret) {
       logger.error('ingest.not_configured');
       return reply(500, { error: 'server_not_configured' });
@@ -86,6 +108,8 @@ export function createIngestHandler({ secret, stores, now, logger, syncWorkItems
       return reply(400, { error: 'invalid_json' });
     }
 
+    await noteMessage(json?.type ?? 'pull_request_check');
+    if (json?.type === CONNECTION_TEST_TYPE) return handleConnectionTest(json);
     if (json?.type === CLOSED_TYPE) return handleClosed(json);
 
     const { payload, errors } = validatePayload(json);
@@ -123,6 +147,45 @@ export function createIngestHandler({ secret, stores, now, logger, syncWorkItems
       return reply(500, { error: 'internal_error' });
     }
   };
+
+  /**
+   * Best effort: a failure to note the message must never fail the check.
+   * @param {unknown} type
+   */
+  async function noteMessage(type) {
+    if (!connection) return;
+    try {
+      await connection.recordMessage(type);
+    } catch (error) {
+      logger.warn('ingest.record_message_failed', { errorName: error instanceof Error ? error.name : typeof error });
+    }
+  }
+
+  /**
+   * The Bitbucket settings page testing a pasted connection code. Reaching
+   * this point means the signature (so the code's secret) is right. Reply with
+   * the APIs this site watches, so the admin sees what they connected to.
+   * @param {any} json
+   * @returns {Promise<WebTriggerResponse>}
+   */
+  async function handleConnectionTest(json) {
+    if (json.schemaVersion !== 1) {
+      logger.warn('connection_test.invalid_payload');
+      return reply(400, { error: 'invalid_payload' });
+    }
+    try {
+      const registry = await stores.getRegistry();
+      const apis = registry.apis.slice(0, MAX_APIS_IN_TEST_REPLY).map((api) => ({ name: api.name, repository: api.repository }));
+      logger.info('connection_test.ok', { apis: apis.length });
+      return reply(200, { ok: true, apis });
+    } catch (error) {
+      logger.error('connection_test.failed', {
+        errorName: error instanceof Error ? error.name : typeof error,
+        errorMessage: error instanceof Error ? error.message : String(error),
+      });
+      return reply(500, { error: 'internal_error' });
+    }
+  }
 
   /**
    * A pull request was merged or declined. Never changes a verdict (Bitbucket

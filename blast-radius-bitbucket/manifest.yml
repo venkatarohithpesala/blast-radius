@@ -2,11 +2,25 @@ permissions:
   scopes:
     - read:pullrequest:bitbucket
     - read:repository:bitbucket
+    # Forge secret storage: this workspace's connection to Jira (src/connection/).
+    - storage:app
   external:
     fetch:
       backend:
-        - address: https://f2173f04-4b57-4019-b4eb-348a19b3f77f.webtrigger.atlassian.app
+        # Jira web triggers (urlFormat v2). Every Jira site that installs Blast
+        # Radius has its own subdomain, so the address is a wildcard; the
+        # settings page only accepts codes pointing at this domain.
+        - address: '*.webtrigger.atlassian.app'
 modules:
+  # Bitbucket → Workspace settings → Forge apps → Blast Radius: paste the
+  # connection code from the Jira app (src/settings.js, src/frontend/settings.jsx).
+  bitbucket:workspaceSettingsMenuPage:
+    - key: blast-radius-settings
+      resource: settings
+      resolver:
+        function: settings-resolver
+      render: native
+      title: Blast Radius
   bitbucket:mergeCheck:
     - key: blast-radius-bitbucket-merge-check
       function: main
@@ -29,6 +43,11 @@ modules:
       handler: index.run
     - key: pr-closed
       handler: index.onPullRequestClosed
+    - key: settings-resolver
+      handler: settings.handler
+resources:
+  - key: settings
+    path: src/frontend/settings.jsx
 app:
   runtime:
     name: nodejs24.x

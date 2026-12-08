@@ -142,8 +142,38 @@ export function createJiraClient({ url, secret, fetch, now = Date.now, timeoutMs
       }
       return { tracked: data.tracked === true };
     },
+
+    /**
+     * Check that Jira accepts our signature (used by the workspace settings
+     * page right after a connection code is pasted). Resolves with the APIs
+     * that Jira site watches, so the admin sees what they're connected to.
+     * @returns {Promise<{ apis: Array<{ name: string, repository: string }> }>}
+     */
+    async testConnection() {
+      const text = await send({ schemaVersion: 1, type: CONNECTION_TEST_TYPE });
+      let data;
+      try {
+        data = JSON.parse(text);
+      } catch {
+        throw new JiraClientError('bad_reply', 'The Jira app replied with invalid JSON');
+      }
+      // Older Jira app versions don't know this message and reply without ok: true.
+      if (data === null || typeof data !== 'object' || data.ok !== true) {
+        throw new JiraClientError('bad_reply', 'The Jira app replied with an unexpected format');
+      }
+      const apis = Array.isArray(data.apis) ? data.apis : [];
+      return {
+        apis: apis
+          .filter((/** @type {any} */ api) => typeof api?.name === 'string' && typeof api?.repository === 'string')
+          .slice(0, MAX_TEAMS)
+          .map((/** @type {{ name: string, repository: string }} */ api) => ({ name: api.name, repository: api.repository })),
+      };
+    },
   };
 }
+
+/** The message type for a connection test (Jira: src/domain/payload.js). */
+export const CONNECTION_TEST_TYPE = 'connection_test';
 
 /**
  * Check that Jira's reply has the shape we expect, so a bad reply can never

@@ -5,16 +5,29 @@
  * extra guard, every resolver also checks it was called from that page.
  * All logic lives in ./registry-admin/admin-actions.js (unit tested).
  */
+import crypto from 'node:crypto';
 import Resolver from '@forge/resolver';
+import { webTrigger } from '@forge/api';
 import { kvs } from '@forge/kvs';
 
 import { createStores } from './storage/stores.js';
 import { createAdminActions } from './registry-admin/admin-actions.js';
+import { createConnection } from './connection/connection.js';
 
 /** Must match the jira:adminPage module key in manifest.yml. */
 export const ADMIN_MODULE_KEY = 'blast-radius-admin';
+/** Must match the webtrigger module key in manifest.yml. */
+const INGEST_TRIGGER_KEY = 'blast-ingest';
 
 const actions = createAdminActions({ stores: createStores(kvs) });
+const connection = createConnection({
+  kvs,
+  // This installation's own web trigger address (the same one Forge shows
+  // with `forge webtrigger create`).
+  getTriggerUrl: () => webTrigger.getUrl(INGEST_TRIGGER_KEY),
+  randomSecret: () => crypto.randomBytes(32).toString('base64url'),
+  fallbackSecret: process.env.BLAST_SHARED_SECRET,
+});
 const resolver = new Resolver();
 
 /**
@@ -56,6 +69,20 @@ define('saveRegistry', async ({ yaml }, accountId) => {
     );
   }
   return result;
+});
+
+// ── Bitbucket connection (src/connection/connection.js) ─────────────────────
+define('loadConnection', async () => ({ ok: true, status: await connection.status() }));
+define('createConnectionCode', async (_payload, accountId) => {
+  const { code, createdAt } = await connection.createCode(accountId);
+  // Audit trail: who created a code, and when. Never the code itself.
+  console.log(JSON.stringify({ event: 'admin.connection_code_created', accountId, createdAt }));
+  return { ok: true, code, status: await connection.status() };
+});
+define('disconnectBitbucket', async (_payload, accountId) => {
+  await connection.disconnect();
+  console.log(JSON.stringify({ event: 'admin.connection_removed', accountId }));
+  return { ok: true, status: await connection.status() };
 });
 
 export const handler = resolver.getDefinitions();

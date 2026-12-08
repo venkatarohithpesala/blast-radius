@@ -11,6 +11,7 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import crypto from 'node:crypto';
 
 // The Bitbucket app's real code and its fake Bitbucket API.
 import { createMergeCheck } from '../../blast-radius-bitbucket/src/merge-check.js';
@@ -18,10 +19,13 @@ import { createBitbucketClient } from '../../blast-radius-bitbucket/src/bitbucke
 import { createJiraClient } from '../../blast-radius-bitbucket/src/jira/jira-client.js';
 import { createFakeBitbucket, WORKSPACE, REPOSITORY } from '../../blast-radius-bitbucket/test/helpers/fake-bitbucket.js';
 import { createPullRequestClosedHandler } from '../../blast-radius-bitbucket/src/pull-request-closed.js';
+import { createConnectionStore, currentConnection } from '../../blast-radius-bitbucket/src/connection/connection-store.js';
+import { createSettingsActions } from '../../blast-radius-bitbucket/src/connection/settings-actions.js';
 
 // The Jira app's real code.
 import { createIngestHandler } from '../src/webtrigger/handle-ingest.js';
 import { createStores, REGISTRY_KEY } from '../src/storage/stores.js';
+import { createConnection } from '../src/connection/connection.js';
 import { acknowledge } from '../src/domain/pr-record.js';
 import { createJiraApi } from '../src/jira/jira-api.js';
 import { createWorkItemSync } from '../src/work-items/sync-work-items.js';
@@ -146,7 +150,7 @@ describe('Bitbucket app ↔ Jira app', () => {
     const { mergeCheck } = connectApps({ jiraSecret: 'a-different-secret' });
     const result = await mergeCheck(EVENT);
     assert.equal(result.success, false);
-    assert.match(result.message, /same shared secret/);
+    assert.match(result.message, /connection code was replaced or removed/);
   });
 });
 
@@ -187,5 +191,112 @@ describe('Bitbucket app ↔ Jira app: merged and declined', () => {
       ['pr_closed.reported', 2, true],
       ['pr_closed.reported', 77, false],
     ]);
+  });
+});
+
+describe('Bitbucket app ↔ Jira app: pairing with a connection code', () => {
+  const TRIGGER_URL = 'https://0b1c2d3e-0000-4000-8000-000000000001.webtrigger.atlassian.app/public/AbCdEf123';
+
+  /**
+   * One Jira site (with its own connection) and one Bitbucket workspace
+   * (with its own secret storage), joined by an in-process "network".
+   */
+  function pairApps() {
+    const jiraKv = createMemoryKv({ [REGISTRY_KEY]: demoRegistry() });
+    let n = 0;
+    const connection = createConnection({
+      kvs: jiraKv,
+      getTriggerUrl: async () => TRIGGER_URL,
+      randomSecret: () => crypto.randomBytes(32).toString('base64url') + String(n++),
+    });
+    const jiraSite = createFakeJira();
+    const ingest = createIngestHandler({
+      getSecret: () => connection.signingSecret(),
+      connection,
+      stores: createStores(jiraKv),
+      now: () => new Date(),
+      logger: silentLogger,
+      syncWorkItems: createWorkItemSync({ jira: createJiraApi(jiraSite.request), logger: silentLogger }),
+      jira: createJiraApi(jiraSite.request),
+    });
+    const urlsCalled = [];
+    const fetch = async (url, init) => {
+      urlsCalled.push(url);
+      const headers = Object.fromEntries(Object.entries(init.headers).map(([name, value]) => [name.toLowerCase(), [value]]));
+      const response = await ingest({ body: init.body, headers });
+      return { ok: response.statusCode < 300, status: response.statusCode, text: async () => response.body };
+    };
+
+    // The Bitbucket workspace: its settings page and its merge check, both
+    // reading the connection from the workspace's own secret storage.
+    const workspaceStore = createConnectionStore(createMemoryKv());
+    const settings = createSettingsActions({
+      store: workspaceStore,
+      createClient: (saved) => createJiraClient({ ...saved, fetch }),
+      logger: silentLogger,
+    });
+    const bitbucket = createFakeBitbucket({
+      source: COMMITS.head,
+      destination: COMMITS.main,
+      mergeBase: COMMITS.base,
+      commits: {
+        [COMMITS.base]: { 'openapi.yaml': bitbucketFixture('payments-before.yaml') },
+        [COMMITS.head]: { 'openapi.yaml': bitbucketFixture('payments-after.yaml') },
+      },
+      diffstat: [{ status: 'modified', old: 'openapi.yaml', new: 'openapi.yaml' }],
+    });
+    /** What src/index.js does on each check: read the connection, then run. */
+    const mergeCheck = async (event) => {
+      const saved = await currentConnection(workspaceStore, {});
+      const jira = saved ? createJiraClient({ ...saved, fetch }) : null;
+      return createMergeCheck({ bitbucket: createBitbucketClient(bitbucket.request), jira, logger: silentLogger })(event);
+    };
+    return { connection, settings, mergeCheck, urlsCalled, jiraSite };
+  }
+
+  test('Jira code → pasted in Bitbucket → tested → saved → the PR check uses it', async () => {
+    const { connection, settings, mergeCheck, urlsCalled, jiraSite } = pairApps();
+
+    // Before pairing: the breaking PR fails with a "connect me" message.
+    const before = await mergeCheck(EVENT);
+    assert.equal(before.success, false);
+    assert.match(before.message, /isn't connected to Jira yet/);
+    assert.equal(urlsCalled.length, 0);
+
+    // Jira admin creates a code; Bitbucket admin pastes it (with a stray line break).
+    const { code } = await connection.createCode('jira-admin');
+    const saved = await settings.save(`${code.slice(0, 20)}\n${code.slice(20)}  `, 'bitbucket-admin');
+    assert.equal(saved.ok, true, saved.error);
+    assert.equal(saved.message, 'Connected to Jira. It watches 1 API: Payments API (vr-codegeist/payments-api).');
+    assert.deepEqual(saved.view, { connected: true, savedAt: saved.view.savedAt, usingAppVariables: false });
+    assert.equal((await connection.status()).lastMessage?.type, 'connection_test');
+
+    // The merge check now reaches THIS Jira site, signed with ITS secret.
+    const after = await mergeCheck(EVENT);
+    assert.equal(after.success, false);
+    assert.match(after.message, /^Waiting for Checkout \(CHK-1\) and Ledger \(LED-1\) to acknowledge\./);
+    assert.ok(urlsCalled.every((url) => url === TRIGGER_URL));
+    assert.deepEqual([...jiraSite.issues.keys()], ['PAY-1', 'CHK-1', 'LED-1']);
+  });
+
+  test('a replaced code stops working at once; a wrong code is never saved', async () => {
+    const { connection, settings, mergeCheck } = pairApps();
+    const first = (await connection.createCode('jira-admin')).code;
+    assert.equal((await settings.save(first, 'bitbucket-admin')).ok, true);
+
+    // The Jira admin creates a new code (e.g. the old one leaked).
+    const second = (await connection.createCode('jira-admin')).code;
+    const tested = await settings.test();
+    assert.equal(tested.ok, false);
+    assert.match(tested.error, /replaced by a newer one or removed/);
+    assert.match((await mergeCheck(EVENT)).message, /connection code was replaced or removed/);
+
+    // Pasting the OLD code again is refused and not saved; the new one works.
+    const retry = await settings.save(first, 'bitbucket-admin');
+    assert.equal(retry.ok, false);
+    assert.match(retry.error, /^Not saved\./);
+    assert.equal((await settings.save(second, 'bitbucket-admin')).ok, true);
+    assert.equal((await mergeCheck(EVENT)).success, false); // blocked by teams, not by the connection
+    assert.match((await mergeCheck(EVENT)).message, /to acknowledge/);
   });
 });

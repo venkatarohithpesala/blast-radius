@@ -8,7 +8,7 @@
  */
 import { readMergeCheckEvent } from './merge-check-event.js';
 import { analysePullRequest } from './analyse-pull-request.js';
-import { buildCheckResult, buildErrorResult } from './merge-check-result.js';
+import { buildCheckResult, buildErrorResult, notConnectedResult } from './merge-check-result.js';
 import { MAX_CHANGES_PER_REQUEST } from './jira/jira-client.js';
 import { publishReport } from './report/publish-report.js';
 
@@ -29,7 +29,7 @@ import { publishReport } from './report/publish-report.js';
 /**
  * @typedef {Object} MergeCheckDependencies
  * @property {BitbucketClient} bitbucket
- * @property {JiraClient | null} jira   null when the app isn't configured.
+ * @property {JiraClient | null} jira   null when the workspace isn't connected to Jira yet.
  * @property {Logger} logger
  */
 
@@ -46,11 +46,6 @@ export function createMergeCheck({ bitbucket, jira, logger }) {
     }
     const ids = { repository: target.repository, pullRequestId: target.pullRequestId, trigger: target.trigger };
 
-    if (!jira) {
-      logger.error('merge_check.not_configured', ids);
-      return { success: false, message: 'Blast Radius is not set up yet. Ask an admin to configure it.' };
-    }
-
     try {
       const ref = { workspace: target.workspace, repository: target.repository };
       const analysis = await analysePullRequest(bitbucket, ref, target.pullRequestId);
@@ -63,7 +58,13 @@ export function createMergeCheck({ bitbucket, jira, logger }) {
 
       // Only ask Jira when there's something to decide.
       const needsVerdict = analysis.problems.length === 0 && analysis.breakingChanges.length > 0;
-      const verdict = needsVerdict
+      if (needsVerdict && !jira) {
+        // Not connected to Jira yet: pull requests that don't break an API
+        // still pass, but a breaking change can't (fail closed).
+        logger.warn('merge_check.not_connected', { ...ids, breakingChanges: analysis.breakingChanges.length });
+        return notConnectedResult(analysis.breakingChanges.length);
+      }
+      const verdict = needsVerdict && jira
         ? await jira.reportBreakingChanges({
             schemaVersion: 1,
             workspace: target.workspace,

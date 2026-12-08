@@ -152,13 +152,23 @@ describe('merge check', () => {
     assert.ok(!logs.includes('very-secret-path'), 'web trigger URL must never be logged');
   });
 
-  test('not configured: fails with a setup message', async () => {
-    const { logger } = memoryLogger();
-    const check = createMergeCheck({ bitbucket: createBitbucketClient(async () => assert.fail('no calls')), jira: null, logger });
+  test('not connected to Jira: a breaking PR fails with a "connect me" message', async () => {
+    const { logger, lines } = memoryLogger();
+    const check = createMergeCheck({ bitbucket: createBitbucketClient(createFakeBitbucket(DEMO_REPO).request), jira: null, logger });
     assert.deepEqual(await check(EVENT), {
       success: false,
-      message: 'Blast Radius is not set up yet. Ask an admin to configure it.',
+      message:
+        "Blast Radius found 4 breaking API changes, but this workspace isn't connected to Jira yet, so it can't tell " +
+        'which teams are affected. A workspace admin can connect it in Workspace settings → Blast Radius.',
     });
+    assert.ok(lines.some((line) => line.includes('merge_check.not_connected')));
+  });
+
+  test('not connected to Jira: PRs that break no API still pass', async () => {
+    const { logger } = memoryLogger();
+    const readmeOnly = { commits: { base000: {}, head111: {} }, diffstat: [{ status: 'modified', old: 'README.md', new: 'README.md' }] };
+    const check = createMergeCheck({ bitbucket: createBitbucketClient(createFakeBitbucket(readmeOnly).request), jira: null, logger });
+    assert.deepEqual(await check(EVENT), { success: true, message: 'No API contract files changed in this PR.' });
   });
 
   test('malformed event: fails without calling anything', async () => {
@@ -200,7 +210,7 @@ describe('buildErrorResult', () => {
       [new BitbucketApiError(401, 'x'), /doesn't have permission/],
       [new BitbucketApiError(404, 'x'), /couldn't find this pull request/],
       [new BitbucketApiError(500, 'x'), /couldn't read the pull request from Bitbucket/],
-      [new JiraClientError('http_error', 'x', 401), /same shared secret/],
+      [new JiraClientError('http_error', 'x', 401), /connection code was replaced or removed/],
       [new JiraClientError('timeout', 'x'), /couldn't reach Jira/],
       [new JiraClientError('http_error', 'x', 500), /Jira couldn't process/],
       [new JiraClientError('bad_reply', 'x'), /Jira couldn't process/],
