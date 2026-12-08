@@ -228,6 +228,22 @@ describe('response data', () => {
     assert.deepEqual(findBreakingChanges(before, after).map((c) => c.detail), ['Response 200: field "data[].b" was removed']);
   });
 
+  test('a response that is itself a list: fields are named per list item', () => {
+    const list = (props) => ({ type: 'array', items: { type: 'object', properties: props } });
+    const removed = findBreakingChanges(
+      spec({ paths: getItem(list({ a: { type: 'string' }, b: { type: 'string' } })) }),
+      spec({ paths: getItem(list({ a: { type: 'string' } })) }),
+    );
+    assert.deepEqual(removed.map((c) => c.detail), ['Response 200: field "b" in each list item was removed']);
+
+    const retyped = findBreakingChanges(
+      spec({ paths: getItem({ type: 'array', items: { type: 'string' } }) }),
+      spec({ paths: getItem({ type: 'array', items: { type: 'integer' } }) }),
+    );
+    assert.equal(retyped.length, 1);
+    assert.match(retyped[0].detail, /^Response 200: each list item changed type from string to integer$/);
+  });
+
   test('response field that may now be missing', () => {
     const before = spec({ paths: getItem({ type: 'object', required: ['id'], properties: { id: { type: 'string' } } }) });
     const after = spec({ paths: getItem({ type: 'object', properties: { id: { type: 'string' } } }) });
@@ -420,7 +436,7 @@ describe('demo contract: Payments API', () => {
         method: 'GET',
         path: '/payments/{paymentId}/refunds',
         kind: 'response_property_removed',
-        detail: 'Response 200: field "[].reason" was removed',
+        detail: 'Response 200: field "reason" in each list item was removed',
       },
       {
         method: 'POST',

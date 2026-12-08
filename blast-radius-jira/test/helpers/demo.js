@@ -21,7 +21,7 @@ export function demoRegistry() {
 
 /** The 4 breaking changes of the demo PR, exactly as the Bitbucket app reports them. */
 export const DEMO_CHANGES = Object.freeze([
-  { method: 'GET', path: '/payments/{paymentId}/refunds', kind: 'response_property_removed', detail: 'Response 200: field "[].reason" was removed', contractFile: 'openapi.yaml' },
+  { method: 'GET', path: '/payments/{paymentId}/refunds', kind: 'response_property_removed', detail: 'Response 200: field "reason" in each list item was removed', contractFile: 'openapi.yaml' },
   { method: 'POST', path: '/refunds', kind: 'property_became_required', detail: 'Request body: field "currency" is now required', contractFile: 'openapi.yaml' },
   { method: 'POST', path: '/refunds', kind: 'response_property_removed', detail: 'Response 201: field "reason" was removed', contractFile: 'openapi.yaml' },
   { method: 'GET', path: '/refunds/{refundId}', kind: 'response_property_removed', detail: 'Response 200: field "reason" was removed', contractFile: 'openapi.yaml' },

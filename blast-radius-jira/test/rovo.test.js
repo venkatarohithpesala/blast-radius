@@ -26,6 +26,8 @@ import { demoRegistry, demoRecord, REPOSITORY_UUID, CHECKOUT_OWNER, LEDGER_OWNER
 const NOW = new Date('2026-12-07T10:00:00Z');
 const spec = (name) => readFileSync(new URL(`../../blast-radius-bitbucket/test/fixtures/${name}`, import.meta.url), 'utf8');
 const BEFORE = spec('payments-before.yaml');
+/** Operations (method + path) in the demo payments spec. */
+const OPERATIONS_IN_FIXTURE = 7;
 const AFTER = spec('payments-after.yaml');
 
 /** The demo PR #2 record with its work items (CHK-1, LED-1, PAY-1). */
@@ -47,6 +49,8 @@ describe('reading what people type', () => {
     ]);
     assert.deepEqual(invalid, ['refunds please']);
     assert.deepEqual(parseOperationList(undefined), { patterns: [], invalid: [] });
+    assert.deepEqual(parseOperationList(['POST /refunds', 7]).patterns, [{ method: 'POST', path: '/refunds' }]);
+    assert.deepEqual(parseOperationList('["POST /refunds", "GET /refunds/{id}"]').patterns.length, 2);
   });
 
   test('path parameters match whatever their names; a bare path matches every method', () => {
@@ -70,8 +74,16 @@ describe('reading what people type', () => {
 describe('who-consumes', () => {
   test('names the teams that use an operation', () => {
     const answer = whoConsumes(demoRegistry(), { operation: 'POST /refunds' });
-    assert.deepEqual(answer.consumers, [{ team: 'Checkout', project: 'CHK', ownerAccountId: CHECKOUT_OWNER, operations: ['POST /refunds'] }]);
+    assert.deepEqual(answer.consumers, [{ team: 'Checkout', project: 'CHK', operations: ['POST /refunds'] }]);
     assert.equal(answer.summary, '1 team uses POST /refunds of Payments API: Checkout (CHK).');
+    // Owners' account ids never appear in answers (they can be shown in chats and coding tools).
+    assert.ok(!JSON.stringify(answer).includes(CHECKOUT_OWNER));
+  });
+
+  test('accepts the forms AI clients send: a JSON list, quotes or backticks', () => {
+    for (const operation of ['["POST /refunds"]', '"POST /refunds"', '`POST /refunds`', '[POST /refunds]']) {
+      assert.equal(whoConsumes(demoRegistry(), { operation }).summary, '1 team uses POST /refunds of Payments API: Checkout (CHK).', operation);
+    }
   });
 
   test('a bare path covers every method on it', () => {
@@ -127,7 +139,26 @@ describe('check-contract-change', () => {
   test('no breaking changes: the check will pass', () => {
     const answer = checkContractChange(demoRegistry(), { beforeSpec: BEFORE, afterSpec: BEFORE });
     assert.equal(answer.totalBreakingChanges, 0);
-    assert.equal(answer.summary, 'No breaking changes found.');
+    assert.match(answer.summary, /^No breaking changes found\. Compared \d+ operations before and \d+ after\.$/);
+  });
+
+  test('says what it compared, so a shortened file is easy to spot', () => {
+    const answer = checkContractChange(demoRegistry(), { beforeSpec: BEFORE, afterSpec: AFTER });
+    assert.equal(answer.compared.operationsBefore, OPERATIONS_IN_FIXTURE);
+    assert.equal(answer.compared.operationsAfter, OPERATIONS_IN_FIXTURE);
+    assert.ok(answer.compared.operations.includes('GET /payments/{paymentId}/refunds'));
+    assert.ok(answer.summary.endsWith(`Compared ${OPERATIONS_IN_FIXTURE} operations before and ${OPERATIONS_IN_FIXTURE} after.`));
+
+    // An AI client that drops the refunds-list endpoint from both files: the counts show it.
+    const shorten = (text) => {
+      const start = text.indexOf('  /payments/{paymentId}/refunds:\n');
+      const end = text.indexOf('  /refunds:\n');
+      assert.ok(start > 0 && end > start, 'fixture layout changed');
+      return text.slice(0, start) + text.slice(end);
+    };
+    const shortened = checkContractChange(demoRegistry(), { beforeSpec: shorten(BEFORE), afterSpec: shorten(AFTER) });
+    assert.equal(shortened.compared.operationsBefore, OPERATIONS_IN_FIXTURE - 1);
+    assert.equal(shortened.totalBreakingChanges, 3);
   });
 
   test('an API that is not registered: still lists breaking changes, explains who to ask', () => {
@@ -161,6 +192,16 @@ describe('draft-migration-note', () => {
     assert.match(answer.draft, /^Heads-up: Payments API change affects Ledger/);
     assert.match(answer.draft, /acknowledge in the Blast Radius panel on LED-1/);
     assert.match(answer.draft, /https:\/\/bitbucket\.org\/vr-codegeist\/payments-api\/pull-requests\/2/);
+    assert.equal(answer.acknowledgedOn, null);
+  });
+
+  test('a team that already acknowledged is not asked again', () => {
+    const acked = acknowledge(demoPrRecord(), 'ledger', LEDGER_OWNER, NOW).record;
+    const answer = draftMigrationNote(demoRegistry(), [acked], { team: 'Ledger' });
+    assert.equal(answer.acknowledged, true);
+    assert.equal(answer.acknowledgedOn, NOW.toISOString());
+    assert.match(answer.draft, /Ledger acknowledged these changes on 2026-12-07 \(in LED-1\); nothing else is needed/);
+    assert.doesNotMatch(answer.draft, /pull request is blocked/);
   });
 
   test('a specific PR can be asked for ("#2" or 2); a PR that does not affect the team is explained', () => {

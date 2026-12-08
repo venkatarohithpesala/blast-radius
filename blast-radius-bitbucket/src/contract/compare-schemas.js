@@ -72,7 +72,7 @@ export function compareSchemas(context, rawBefore, rawAfter, position) {
   const deeper = { ...position, depth: depth + 1, stack: [...stack, [before.source, after.source]] };
 
   const { direction } = position;
-  const label = position.field ? `${position.where}: field "${position.field}"` : position.where;
+  const label = position.field ? fieldLabel(position.where, position.field) : position.where;
 
   // 1. Type. If the type changed incompatibly, nothing deeper is worth comparing.
   if (isTypeChangeBreaking(before.types, after.types, direction)) {
@@ -134,7 +134,7 @@ function compareProperties(context, before, after, position) {
   /** @param {string} name */
   const describe = (name) => {
     const field = joinField(position.field, name);
-    return { field, text: `${position.where}: field "${field}"` };
+    return { field, text: fieldLabel(position.where, field) };
   };
 
   for (const [name, rawBeforeProperty] of Object.entries(beforeProperties)) {
@@ -339,6 +339,19 @@ function mergeAllOf(spec, schema, depth = 0) {
 // ---------------------------------------------------------------------------
 // Small helpers
 // ---------------------------------------------------------------------------
+
+/**
+ * How a field is named in messages. When a response body is itself a list,
+ * its fields have paths like "[].reason"; people read "field "reason" in each
+ * list item" more easily. Other paths ("data[].reason") stay as they are.
+ * @param {string} where  e.g. "Response 200"
+ * @param {string} field  e.g. "[].reason"
+ */
+function fieldLabel(where, field) {
+  if (field === '[]') return `${where}: each list item`;
+  if (field.startsWith('[].')) return `${where}: field "${field.slice(3)}" in each list item`;
+  return `${where}: field "${field}"`;
+}
 
 /**
  * Build a readable field path: "data" + "[]" → "data[]", "data[]" + "reason" → "data[].reason".

@@ -20,6 +20,7 @@ import { isAcknowledged } from '../domain/pr-record.js';
 import { buildVerdict } from '../domain/verdict.js';
 import { parseContract, ContractParseError } from '../contract/parse-contract.js';
 import { findBreakingChanges } from '../contract/find-breaking-changes.js';
+import { HTTP_METHODS, isObject } from '../contract/openapi-utils.js';
 import { pullRequestUrl } from '../work-items/content.js';
 
 /** Caps that keep tool answers small enough for an AI agent to read well. */
@@ -43,11 +44,15 @@ export const LIMITS = Object.freeze({ operations: 20, teams: 50, pullRequests: 5
 /**
  * Read a list of operations: "POST /refunds, GET /refunds/{id}" or one per
  * line. A bare path ("/refunds") means every method on that path.
+ * AI clients sometimes send a JSON list ('["POST /refunds"]') or wrap an
+ * operation in quotes or backticks; those are accepted too.
  * @param {unknown} text
  * @returns {{ patterns: OperationPattern[], invalid: string[] }}
  */
 export function parseOperationList(text) {
-  const entries = typeof text === 'string' ? text.split(/[,;\n]+/).map((entry) => entry.trim()).filter(Boolean) : [];
+  const entries = splitEntries(text)
+    .map((entry) => entry.trim().replace(/^["'`]+|["'`]+$/g, '').trim())
+    .filter(Boolean);
   /** @type {OperationPattern[]} */
   const patterns = [];
   /** @type {string[]} */
@@ -59,6 +64,27 @@ export function parseOperationList(text) {
     else invalid.push(entry);
   }
   return { patterns, invalid };
+}
+
+/**
+ * The separate entries of an operations input, before cleaning.
+ * @param {unknown} text
+ * @returns {string[]}
+ */
+function splitEntries(text) {
+  if (Array.isArray(text)) return text.filter((item) => typeof item === 'string');
+  if (typeof text !== 'string') return [];
+  const trimmed = text.trim();
+  if (trimmed.startsWith('[') && trimmed.endsWith(']')) {
+    try {
+      const list = JSON.parse(trimmed);
+      if (Array.isArray(list)) return list.filter((item) => typeof item === 'string');
+    } catch {
+      // Not JSON (e.g. "[POST /refunds]"): drop the brackets and read it as text.
+    }
+    return trimmed.slice(1, -1).split(/[,;\n]+/);
+  }
+  return trimmed.split(/[,;\n]+/);
 }
 
 /**
@@ -239,17 +265,42 @@ export function checkContractChange(registry, { beforeSpec, afterSpec, api }) {
   else if (affectedTeams.length === 0) verdictPreview = 'Breaking, but no registered team uses the changed operations: the check will pass.';
   else verdictPreview = `The pull request will be blocked until ${affectedTeams.map((t) => t.team).join(' and ')} acknowledge; each gets a migration work item in Jira.`;
 
+  // What was compared. AI clients have to type the files into the tool call and
+  // sometimes shorten them; listing the operations makes a shortened file easy
+  // to spot (fewer operations than the real file has).
+  const [operationsBefore, operationsAfter] = specs.map(listOperations);
+  const compared = {
+    operationsBefore: operationsBefore.length,
+    operationsAfter: operationsAfter.length,
+    operations: uniqueStrings([...operationsBefore, ...operationsAfter]).slice(0, LIMITS.changes),
+    note: 'If the real files have more operations than listed here, the text was shortened: send the complete files unchanged.',
+  };
+
   return {
     api: target ? apiFacts(target) : null,
+    compared,
     totalBreakingChanges: breakingChanges.length,
     breakingChanges: breakingChanges.slice(0, LIMITS.changes).map(changeFacts),
     affectedTeams,
     verdictPreview,
     summary:
-      breakingChanges.length === 0
+      (breakingChanges.length === 0
         ? 'No breaking changes found.'
-        : `${plural(breakingChanges.length, 'breaking change')}. ${verdictPreview}`,
+        : `${plural(breakingChanges.length, 'breaking change')}. ${verdictPreview}`) +
+      ` Compared ${plural(operationsBefore.length, 'operation')} before and ${operationsAfter.length} after.`,
   };
+}
+
+/**
+ * Every operation in a parsed OpenAPI document, as "METHOD /path".
+ * @param {Record<string, any>} spec
+ * @returns {string[]}
+ */
+function listOperations(spec) {
+  const paths = isObject(spec.paths) ? spec.paths : {};
+  return Object.entries(paths).flatMap(([path, item]) =>
+    isObject(item) ? HTTP_METHODS.filter((method) => isObject(item[method])).map((method) => `${method.toUpperCase()} ${path}`) : [],
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -282,6 +333,13 @@ export function draftMigrationNote(registry, records, { team, pullRequestId }) {
   const apiName = record.apiName || 'API';
   const changes = state.changes.slice(0, LIMITS.changes).map(changeFacts);
   const pr = pullRequestFacts(record);
+  const acknowledged = isAcknowledged(state);
+  const workItemText = state.issueKey ?? 'your migration work item';
+  // Already acknowledged: say so (with the date) instead of asking for it again.
+  const acknowledgeStep =
+    acknowledged && state.acknowledgement
+      ? `- ${consumer.team} acknowledged these changes on ${state.acknowledgement.at.slice(0, 10)} (in ${workItemText}); nothing else is needed from the team for this pull request.`
+      : `- Then acknowledge in the Blast Radius panel on ${workItemText}; the pull request is blocked until every affected team has.`;
 
   const draft = [
     `Heads-up: ${apiName} change affects ${consumer.team}`,
@@ -291,7 +349,7 @@ export function draftMigrationNote(registry, records, { team, pullRequestId }) {
     '',
     'What to do:',
     '- Update your integration for the changes above (for removed fields, stop reading them; for newly required fields, start sending them).',
-    `- Then acknowledge in the Blast Radius panel on ${state.issueKey ?? 'your migration work item'}; the pull request is blocked until every affected team has.`,
+    acknowledgeStep,
     '',
     `Pull request: ${pr.url}`,
     ...(record.providerIssueKey ? [`Provider work item: ${record.providerIssueKey}`] : []),
@@ -304,7 +362,8 @@ export function draftMigrationNote(registry, records, { team, pullRequestId }) {
     changes,
     workItem: state.issueKey,
     providerWorkItem: record.providerIssueKey,
-    acknowledged: isAcknowledged(state),
+    acknowledged,
+    acknowledgedOn: acknowledged && state.acknowledgement ? state.acknowledgement.at : null,
     draft,
     summary: `Migration note for ${consumer.team} about PR #${pr.id} (${plural(changes.length, 'breaking change')}).`,
   };
@@ -392,9 +451,13 @@ function apiFacts(api) {
   return { id: api.id, name: api.name, repository: api.repository, contractFile: api.contractFile, providerSpace: api.providerProject };
 }
 
-/** @param {Consumer} consumer */
+/**
+ * A team as shown in answers. The owner's account id is deliberately left out:
+ * answers can be shown in chats and coding tools, and nobody needs the raw id.
+ * @param {Consumer} consumer
+ */
 function teamFacts(consumer) {
-  return { team: consumer.team, project: consumer.project, ownerAccountId: consumer.owner };
+  return { team: consumer.team, project: consumer.project };
 }
 
 /** @param {IncomingBreakingChange} change */

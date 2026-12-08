@@ -78,12 +78,12 @@ modules:
           title: OpenAPI before
           type: string
           required: true
-          description: The full OpenAPI 3 file (YAML or JSON) before the change.
+          description: The complete OpenAPI 3 file (YAML or JSON) before the change, exactly as it is. Do not shorten, summarise or reformat it.
         afterSpec:
           title: OpenAPI after
           type: string
           required: true
-          description: The full OpenAPI 3 file (YAML or JSON) after the change.
+          description: The complete OpenAPI 3 file (YAML or JSON) after the change, exactly as it is. Do not shorten, summarise or reformat it.
         api:
           title: API
           type: string

@@ -21,11 +21,15 @@ never surprises a consumer team in production.
 
 ## After you edit an OpenAPI file
 
-1. Call `check-contract-change` with the full file text before your edit (`beforeSpec`) and after
-   it (`afterSpec`). If several APIs are registered, also pass `api`.
-2. Report every breaking change and every affected team it returns. If it returns
+1. Call `check-contract-change` with the complete file text before your edit (`beforeSpec`) and
+   after it (`afterSpec`). Pass both files exactly as they are: never shorten, summarise or
+   reformat them, because a missing endpoint or schema hides the breaking changes inside it.
+   If several APIs are registered, also pass `api`. (Before your edit = `git show HEAD:<file>`.)
+2. Check `compared.operationsBefore` / `operationsAfter` against the operations really in the
+   files. If the tool compared fewer, the text was shortened: call it again with the complete files.
+3. Report every breaking change and every affected team it returns. If it returns
    `totalBreakingChanges: 0`, say the change is safe for registered consumers.
-3. Never claim a change is safe without calling the tool.
+4. Never claim a change is safe without calling the tool.
 
 ## Other questions
 
