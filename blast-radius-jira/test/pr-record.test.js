@@ -160,6 +160,9 @@ describe('acknowledge', () => {
   });
 });
 
+/** The decision part of a verdict (without the per-team details). */
+const core = ({ verdict, message, affectedTeams }) => ({ verdict, message, affectedTeams });
+
 describe('buildVerdict', () => {
   test('the full demo journey: blocked → blocked → passed', () => {
     let record = withIssues(check(null, {}, T1));
@@ -167,17 +170,31 @@ describe('buildVerdict', () => {
       verdict: 'blocked',
       message: 'Waiting for acknowledgement from Checkout (CHK-1), Ledger (LED-1). Details in PAY-12.',
       affectedTeams: ['Checkout', 'Ledger'],
+      // The details behind the Bitbucket PR report.
+      teams: [
+        { team: 'Checkout', project: 'CHK', workItem: 'CHK-1', acknowledged: false, operations: ['POST /refunds'] },
+        {
+          team: 'Ledger',
+          project: 'LED',
+          workItem: 'LED-1',
+          acknowledged: false,
+          operations: buildVerdict(record).teams[1].operations,
+        },
+      ],
+      providerWorkItem: 'PAY-12',
     });
+    assert.deepEqual([...buildVerdict(record).teams[1].operations].sort(), ['GET /payments/{paymentId}/refunds', 'GET /refunds/{refundId}']);
 
     record = acknowledge(record, 'checkout', CHECKOUT_OWNER, T2).record;
     assert.equal(buildVerdict(record).message, 'Waiting for acknowledgement from Ledger (LED-1). Details in PAY-12.');
 
     record = acknowledge(record, 'ledger', LEDGER_OWNER, T3).record;
-    assert.deepEqual(buildVerdict(record), {
+    assert.deepEqual(core(buildVerdict(record)), {
       verdict: 'passed',
       message: 'All affected teams acknowledged: Checkout (CHK-1), Ledger (LED-1). Details in PAY-12.',
       affectedTeams: ['Checkout', 'Ledger'],
     });
+    assert.deepEqual(buildVerdict(record).teams.map((t) => t.acknowledged), [true, true]);
   });
 
   test('before work items exist, teams are named without keys', () => {
@@ -186,7 +203,7 @@ describe('buildVerdict', () => {
 
   test('no affected team passes, and mentions unregistered contracts', () => {
     const record = check(null, { repositoryName: 'vr-codegeist/unknown-service' }, T1);
-    assert.deepEqual(buildVerdict(record), {
+    assert.deepEqual(core(buildVerdict(record)), {
       verdict: 'passed',
       message: 'No registered team uses the changed operations. Not registered in Blast Radius: openapi.yaml. Register it so its consumers can be found.',
       affectedTeams: [],
@@ -216,5 +233,63 @@ describe('findIssueKey', () => {
     for (const text of ['utf-8', 'pay-12', 'XPAY-12 is not PAY', 'PAY-0', 'PAY-', 'v1.2-3']) {
       assert.equal(findIssueKey([text], 'PAY'), null, text);
     }
+  });
+});
+
+describe('acknowledgements survive rewording, not real changes', () => {
+  /** The demo changes as the Bitbucket app sends them since 8 Dec: with a stable subject. */
+  const SUBJECTS = ['response:200|[].reason', 'request-body|currency', 'response:201|reason', 'response:200|reason'];
+  const withSubjects = (changes = DEMO_CHANGES) => changes.map((change, i) => ({ ...change, subject: SUBJECTS[i] }));
+  const reword = (changes) => changes.map((change) => ({ ...change, detail: `${change.detail} (reworded)` }));
+
+  test('the same changes with better wording: still acknowledged', () => {
+    let record = check(null, { breakingChanges: withSubjects() }, T1);
+    record = acknowledge(record, 'ledger', LEDGER_OWNER, T2).record;
+    record = check(record, { breakingChanges: reword(withSubjects()) }, T3);
+    assert.equal(isAcknowledged(team(record, 'ledger')), true);
+    assert.ok(!record.history.some((h) => h.event === 'acknowledgement_reset'));
+  });
+
+  test('a different field on the same operation: acknowledgement needed again', () => {
+    let record = check(null, { breakingChanges: withSubjects() }, T1);
+    record = acknowledge(record, 'ledger', LEDGER_OWNER, T2).record;
+    const changed = withSubjects().map((c) => (c.subject === 'response:200|reason' ? { ...c, subject: 'response:200|amount' } : c));
+    record = check(record, { breakingChanges: changed }, T3);
+    assert.equal(isAcknowledged(team(record, 'ledger')), false);
+    assert.equal(isAcknowledged(team(record, 'checkout')), false, 'Checkout never acknowledged');
+    assert.ok(record.history.some((h) => h.event === 'acknowledgement_reset'));
+  });
+
+  test('upgrade: acknowledged before subjects existed, same changes arrive with subjects → kept once', () => {
+    let record = check(null, {}, T1); // older Bitbucket app: no subjects
+    record = acknowledge(record, 'checkout', CHECKOUT_OWNER, T2).record;
+    record = check(record, { breakingChanges: reword(withSubjects()) }, T3);
+    assert.equal(isAcknowledged(team(record, 'checkout')), true);
+    assert.equal(team(record, 'checkout').acknowledgement.accountId, CHECKOUT_OWNER);
+  });
+
+  test('upgrade does not hide real differences: other operations or kinds still reset', () => {
+    let record = check(null, {}, T1);
+    record = acknowledge(record, 'checkout', CHECKOUT_OWNER, T2).record;
+    // Checkout's response-field removal is gone; something else changed instead.
+    const different = withSubjects().map((c) =>
+      c.method === 'POST' && c.kind === 'response_property_removed' ? { ...c, kind: 'type_changed' } : c,
+    );
+    record = check(record, { breakingChanges: different }, T3);
+    assert.equal(isAcknowledged(team(record, 'checkout')), false);
+  });
+
+  test('without subjects the fingerprint is exactly what it was before (no surprise resets on deploy)', () => {
+    const legacy = DEMO_CHANGES.filter((c) => c.method === 'POST');
+    assert.equal(fingerprintChanges(legacy), fingerprintChanges(legacy.map((c) => ({ ...c }))));
+    assert.notEqual(fingerprintChanges(legacy), fingerprintChanges(reword(legacy)), 'old behaviour kept for old payloads');
+    assert.equal(fingerprintChanges(withSubjects().slice(1, 3)), fingerprintChanges(reword(withSubjects()).slice(1, 3)));
+  });
+
+  test('the payload accepts a subject and checks it', () => {
+    assert.equal(validatePayload(demoPayload({ breakingChanges: withSubjects() })).payload?.breakingChanges[0].subject, 'response:200|[].reason');
+    const bad = validatePayload(demoPayload({ breakingChanges: [{ ...DEMO_CHANGES[0], subject: 42 }] }));
+    assert.equal(bad.payload, null);
+    assert.match(bad.errors.join(' '), /subject/);
   });
 });

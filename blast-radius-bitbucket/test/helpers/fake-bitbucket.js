@@ -29,6 +29,10 @@ export function createFakeBitbucket({
 }) {
   /** Every path requested, in order, so tests can check what was called. */
   const calls = [];
+  /** Code Insights reports by "commit/reportId": { report, annotations }. */
+  const reports = new Map();
+  /** Every PUT/POST/DELETE, in order: "METHOD path". */
+  const writes = [];
 
   const reply = (status, body) => ({
     ok: status >= 200 && status < 300,
@@ -36,8 +40,10 @@ export function createFakeBitbucket({
     text: async () => (typeof body === 'string' ? body : JSON.stringify(body)),
   });
 
-  async function request(path) {
+  async function request(path, init = {}) {
     calls.push(path);
+    const method = init.method ?? 'GET';
+    if (method !== 'GET') writes.push(`${method} ${path}`);
     for (const [fragment, status] of Object.entries(failures)) {
       if (path.includes(fragment)) return reply(status, { error: { message: 'fake failure' } });
     }
@@ -48,6 +54,22 @@ export function createFakeBitbucket({
     const rest = pathname.slice(prefix.length);
 
     let match;
+    if ((match = rest.match(/^\/commit\/([^/]+)\/reports\/([^/]+)(\/annotations)?$/))) {
+      const key = `${decodeURIComponent(match[1])}/${decodeURIComponent(match[2])}`;
+      if (match[3]) {
+        if (method !== 'POST' || !reports.has(key)) return reply(404, { error: 'no such report' });
+        const batch = JSON.parse(init.body);
+        if (!Array.isArray(batch) || batch.length > 100) return reply(400, { error: 'bad annotations' });
+        reports.get(key).annotations.push(...batch);
+        return reply(200, batch);
+      }
+      if (method === 'DELETE') return reports.delete(key) ? reply(204, '') : reply(404, { error: 'no such report' });
+      if (method === 'PUT') {
+        const report = JSON.parse(init.body);
+        reports.set(key, { report, annotations: [] });
+        return reply(200, report);
+      }
+    }
     if ((match = rest.match(/^\/pullrequests\/(\d+)$/))) {
       return reply(200, {
         id: Number(match[1]),
@@ -87,5 +109,5 @@ export function createFakeBitbucket({
     return reply(404, { error: 'unknown path' });
   }
 
-  return { request, calls };
+  return { request, calls, reports, writes };
 }

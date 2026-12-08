@@ -8,8 +8,13 @@
  *
  * Scopes needed (declared in manifest.yml):
  *   read:pullrequest:bitbucket  → getPullRequest
- *   read:repository:bitbucket   → getMergeBase, listChangedFiles, getFileAt
+ *   read:repository:bitbucket   → getMergeBase, listChangedFiles, getFileAt,
+ *                                 and the Code Insights report calls (Bitbucket's
+ *                                 API lists this scope for creating reports too)
  */
+
+/** Bitbucket accepts at most 100 annotations per request (1000 per report). */
+export const ANNOTATIONS_PER_REQUEST = 100;
 
 /** Hard stop for paging through the changed-files list (500 files per page). */
 const MAX_DIFFSTAT_PAGES = 20;
@@ -36,8 +41,9 @@ export class BitbucketApiError extends Error {
  */
 
 /**
- * Sends a GET request to a Bitbucket API path such as "/2.0/repositories/...".
- * @typedef {(path: string, init?: { headers?: Record<string, string> }) => Promise<ApiResponse>} RequestFn
+ * Sends a request to a Bitbucket API path such as "/2.0/repositories/...".
+ * GET unless `method` says otherwise.
+ * @typedef {(path: string, init?: { method?: string, headers?: Record<string, string>, body?: string }) => Promise<ApiResponse>} RequestFn
  */
 
 /**
@@ -90,6 +96,31 @@ export function createBitbucketClient(request) {
 
   /** @param {RepoRef} ref */
   const repoPath = (ref) => `/2.0/repositories/${segment(ref.workspace)}/${segment(ref.repository)}`;
+
+  /**
+   * Send a JSON body (PUT/POST) or a DELETE; throws BitbucketApiError on failure.
+   * @param {'PUT'|'POST'|'DELETE'} method
+   * @param {string} path
+   * @param {unknown} [body]
+   * @param {number[]} [alsoOk]  Extra statuses that count as success (e.g. 404 for DELETE).
+   */
+  async function send(method, path, body, alsoOk = []) {
+    /** @type {Record<string, string>} */
+    const headers = { Accept: 'application/json' };
+    if (body !== undefined) headers['Content-Type'] = 'application/json';
+    const response = await request(path, { method, headers, ...(body !== undefined ? { body: JSON.stringify(body) } : {}) });
+    if (!response.ok && !alsoOk.includes(response.status)) {
+      await response.text().catch(() => '');
+      throw new BitbucketApiError(response.status, `Bitbucket returned ${response.status} for ${method} ${redact(path)}`);
+    }
+  }
+
+  /**
+   * @param {RepoRef} ref
+   * @param {string} commit
+   * @param {string} reportId
+   */
+  const reportPath = (ref, commit, reportId) => `${repoPath(ref)}/commit/${segment(commit)}/reports/${segment(reportId)}`;
 
   return {
     /**
@@ -182,6 +213,43 @@ export function createBitbucketClient(request) {
         throw new BitbucketApiError(response.status, `Bitbucket returned ${response.status} for ${redact(path)}`);
       }
       return text;
+    },
+
+    // ---- Code Insights: the report shown in the pull request's "Reports" panel ----
+
+    /**
+     * Remove a report and all its annotations (nothing to remove is fine).
+     * @param {RepoRef} ref
+     * @param {string} commit
+     * @param {string} reportId
+     */
+    async deleteReport(ref, commit, reportId) {
+      await send('DELETE', reportPath(ref, commit, reportId), undefined, [404]);
+    },
+
+    /**
+     * Create or replace a report on a commit.
+     * @param {RepoRef} ref
+     * @param {string} commit
+     * @param {string} reportId
+     * @param {Record<string, unknown>} report  See src/report/build-report.js.
+     */
+    async putReport(ref, commit, reportId, report) {
+      await send('PUT', reportPath(ref, commit, reportId), report);
+    },
+
+    /**
+     * Add annotations (findings on a file line) to a report, 100 per request.
+     * @param {RepoRef} ref
+     * @param {string} commit
+     * @param {string} reportId
+     * @param {Array<Record<string, unknown>>} annotations
+     */
+    async addAnnotations(ref, commit, reportId, annotations) {
+      for (let start = 0; start < annotations.length; start += ANNOTATIONS_PER_REQUEST) {
+        const batch = annotations.slice(start, start + ANNOTATIONS_PER_REQUEST);
+        await send('POST', `${reportPath(ref, commit, reportId)}/annotations`, batch);
+      }
     },
   };
 }

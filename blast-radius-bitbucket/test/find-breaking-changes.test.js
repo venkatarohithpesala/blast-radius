@@ -160,7 +160,7 @@ describe('operations and responses', () => {
     const before = spec({ paths: { ...getItem({ type: 'object' }), ...postItem({ type: 'object' }) } });
     const after = spec({ paths: getItem({ type: 'object' }) });
     assert.deepEqual(findBreakingChanges(before, after), [
-      { method: 'POST', path: '/items', kind: 'operation_removed', detail: 'POST /items was removed' },
+      { method: 'POST', path: '/items', kind: 'operation_removed', detail: 'POST /items was removed', subject: 'operation' },
     ]);
   });
 
@@ -217,6 +217,7 @@ describe('response data', () => {
         path: '/items/{id}',
         kind: 'response_property_removed',
         detail: 'Response 200: field "reason" was removed',
+        subject: 'response:200|reason',
       },
     ]);
   });
@@ -353,6 +354,28 @@ describe('request data', () => {
     ]);
   });
 
+  test('every change has a stable subject saying exactly what changed', () => {
+    const params = (required, type) => [
+      { name: 'id', in: 'path', required: true, schema: { type: 'string' } },
+      { name: 'mode', in: 'query', required, schema: { type, enum: ['a', 'b', 'c'] } },
+    ];
+    const before = spec({ paths: getItem({ type: 'object', properties: { x: { type: 'string' }, y: { type: 'string' } } }, { parameters: params(false, 'string') }) });
+    const after = spec({
+      paths: getItem({ type: 'object', properties: {} }, {
+        parameters: [...params(true, 'string').slice(0, 1), { name: 'mode', in: 'query', required: true, schema: { type: 'string', enum: ['a'] } }],
+        security: [{ apiKey: [] }],
+      }),
+    });
+    const subjects = findBreakingChanges(before, after).map((c) => `${c.kind} ${c.subject}`);
+    assert.deepEqual(subjects.sort(), [
+      'enum_value_removed parameter:query:mode||["b","c"]',
+      'parameter_became_required parameter:query:mode',
+      'response_property_removed response:200|x',
+      'response_property_removed response:200|y',
+      'security_added security',
+    ]);
+  });
+
   test('parameter type change', () => {
     const p = (type) => [{ name: 'id', in: 'path', required: true, schema: { type } }];
     const before = spec({ paths: getItem({ type: 'object' }, { parameters: p('string') }) });
@@ -437,24 +460,28 @@ describe('demo contract: Payments API', () => {
         path: '/payments/{paymentId}/refunds',
         kind: 'response_property_removed',
         detail: 'Response 200: field "reason" in each list item was removed',
+        subject: 'response:200|[].reason',
       },
       {
         method: 'POST',
         path: '/refunds',
         kind: 'property_became_required',
         detail: 'Request body: field "currency" is now required',
+        subject: 'request-body|currency',
       },
       {
         method: 'POST',
         path: '/refunds',
         kind: 'response_property_removed',
         detail: 'Response 201: field "reason" was removed',
+        subject: 'response:201|reason',
       },
       {
         method: 'GET',
         path: '/refunds/{refundId}',
         kind: 'response_property_removed',
         detail: 'Response 200: field "reason" was removed',
+        subject: 'response:200|reason',
       },
     ]);
   });

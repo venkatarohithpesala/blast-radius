@@ -44,7 +44,22 @@ export function signRequest(body, timestamp, secret) {
  * @property {'blocked'|'passed'} verdict
  * @property {string} message
  * @property {string[]} affectedTeams
+ * @property {TeamSummary[]} teams              Details per affected team (for the PR report).
+ * @property {string | null} providerWorkItem  e.g. "PAY-1".
  */
+
+/**
+ * @typedef {Object} TeamSummary
+ * @property {string} team
+ * @property {string} project
+ * @property {string | null} workItem
+ * @property {boolean} acknowledged
+ * @property {string[]} operations   "GET /refunds/{refundId}", …
+ */
+
+/** At most this many teams / operations per team are read from a reply. */
+const MAX_TEAMS = 50;
+const MAX_OPERATIONS = 200;
 
 /**
  * @typedef {(url: string, init: { method: string, headers: Record<string, string>, body: string }) =>
@@ -125,7 +140,35 @@ export function parseVerdict(text) {
     affectedTeams: Array.isArray(data.affectedTeams)
       ? data.affectedTeams.filter((/** @type {unknown} */ team) => typeof team === 'string')
       : [],
+    // Older Jira app versions don't send these; anything malformed is dropped.
+    teams: Array.isArray(data.teams) ? data.teams.slice(0, MAX_TEAMS).map(readTeam).filter(isTeam) : [],
+    providerWorkItem: typeof data.providerWorkItem === 'string' ? data.providerWorkItem : null,
   };
+}
+
+/**
+ * @param {unknown} value
+ * @returns {TeamSummary | null}
+ */
+function readTeam(value) {
+  if (value === null || typeof value !== 'object') return null;
+  const team = /** @type {Record<string, unknown>} */ (value);
+  if (typeof team.team !== 'string' || typeof team.acknowledged !== 'boolean' || !Array.isArray(team.operations)) return null;
+  return {
+    team: team.team,
+    project: typeof team.project === 'string' ? team.project : '',
+    workItem: typeof team.workItem === 'string' ? team.workItem : null,
+    acknowledged: team.acknowledged,
+    operations: team.operations.filter((op) => typeof op === 'string').slice(0, MAX_OPERATIONS),
+  };
+}
+
+/**
+ * @param {TeamSummary | null} team
+ * @returns {team is TeamSummary}
+ */
+function isTeam(team) {
+  return team !== null;
 }
 
 /**

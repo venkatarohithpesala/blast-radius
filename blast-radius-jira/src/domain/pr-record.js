@@ -82,11 +82,46 @@ export function recordKey(repositoryUuid, pullRequestId) {
 
 /**
  * A short, stable hash of a team's changes. Order doesn't matter.
+ *
+ * It uses each change's `subject` (what changed, e.g. "response:200|reason"),
+ * not its sentence, so improving a message's wording never makes a team
+ * acknowledge again. Changes from older Bitbucket app versions have no
+ * subject; for those the sentence is used, exactly as before.
  * @param {IncomingBreakingChange[]} changes
  */
 export function fingerprintChanges(changes) {
-  const lines = changes.map((c) => `${c.contractFile}|${operationKey(c)}|${c.kind}|${c.detail}`).sort();
+  const lines = changes.map((c) => `${c.contractFile}|${operationKey(c)}|${c.kind}|${c.subject ?? c.detail}`).sort();
   return crypto.createHash('sha256').update(lines.join('\n')).digest('hex').slice(0, 16);
+}
+
+/**
+ * The same changes as far as we can tell without subjects: same files,
+ * operations and kinds of change.
+ * @param {IncomingBreakingChange[]} changes
+ */
+function outlineOf(changes) {
+  return changes
+    .map((c) => `${c.contractFile}|${operationKey(c)}|${c.kind}`)
+    .sort()
+    .join('\n');
+}
+
+/**
+ * One-time upgrade: the team acknowledged changes stored without subjects
+ * (before 8 Dec 2026), and the same check now arrives with subjects. If the
+ * files, operations and kinds are the same, it is the same change set with a
+ * new fingerprint formula, so the acknowledgement is kept.
+ * @param {TeamState} previous
+ * @param {Acknowledgement} acknowledgement
+ * @param {IncomingBreakingChange[]} changes
+ */
+function isSubjectUpgrade(previous, acknowledgement, changes) {
+  return (
+    acknowledgement.fingerprint === previous.fingerprint &&
+    previous.changes.every((c) => c.subject === undefined) &&
+    changes.every((c) => typeof c.subject === 'string') &&
+    outlineOf(previous.changes) === outlineOf(changes)
+  );
 }
 
 /**
@@ -122,9 +157,13 @@ export function reconcileRecord(existing, payload, impact, now) {
     if (!previous || !previous.active) {
       events.push({ at, event: 'team_affected', detail: `${consumer.team} is affected by ${plural(changes.length, 'change')}` });
     } else if (acknowledgement && acknowledgement.fingerprint !== fingerprint) {
-      // The team agreed to a different set of changes; they must look again.
-      acknowledgement = null;
-      events.push({ at, event: 'acknowledgement_reset', detail: `${consumer.team}'s changes were updated; acknowledgement needed again` });
+      if (isSubjectUpgrade(previous, acknowledgement, changes)) {
+        acknowledgement = { ...acknowledgement, fingerprint };
+      } else {
+        // The team agreed to a different set of changes; they must look again.
+        acknowledgement = null;
+        events.push({ at, event: 'acknowledgement_reset', detail: `${consumer.team}'s changes were updated; acknowledgement needed again` });
+      }
     }
 
     return {

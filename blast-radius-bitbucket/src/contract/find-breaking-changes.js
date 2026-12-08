@@ -32,6 +32,10 @@ import { HTTP_METHODS, resolveRef, isObject, asArray } from './openapi-utils.js'
  * @property {string} path    Path as written in the OLD contract, e.g. "/refunds/{refundId}".
  * @property {BreakingChangeKindValue} kind  A stable code from breaking-change-kinds.js.
  * @property {string} detail  A short sentence a person can read on the pull request.
+ * @property {string} subject What exactly changed, in a stable form that does not
+ *                            depend on wording (e.g. "response:200|[].reason",
+ *                            "parameter:query:limit"). Used to tell whether a
+ *                            team's changes are still the same ones it acknowledged.
  */
 
 /**
@@ -63,12 +67,12 @@ export function findBreakingChanges(beforeSpec, afterSpec) {
       beforeSpec,
       afterSpec,
       // Bound to this operation, so deeper code only passes kind + detail.
-      report: (kind, detail) => changes.push({ method: before.method, path: before.path, kind, detail }),
+      report: (kind, detail, subject) => changes.push({ method: before.method, path: before.path, kind, detail, subject }),
     };
 
     const after = afterOperations.get(key);
     if (!after) {
-      context.report(Kind.OPERATION_REMOVED, `${before.method} ${before.path} was removed`);
+      context.report(Kind.OPERATION_REMOVED, `${before.method} ${before.path} was removed`, 'operation');
       continue;
     }
 
@@ -76,7 +80,7 @@ export function findBreakingChanges(beforeSpec, afterSpec) {
     compareRequestBodies(context, before.operation.requestBody, after.operation.requestBody);
     compareResponses(context, before.operation.responses, after.operation.responses);
     if (!requiresAuth(before.security) && requiresAuth(after.security)) {
-      context.report(Kind.SECURITY_ADDED, 'Authentication is now required for this operation');
+      context.report(Kind.SECURITY_ADDED, 'Authentication is now required for this operation', 'security');
     }
   }
 
@@ -147,17 +151,18 @@ function compareParameters(context, before, after) {
     if (!beforeParameter) {
       // Path parameters are part of the URL itself, so only report the others.
       if (afterParameter.required === true && afterParameter.in !== 'path') {
-        context.report(Kind.REQUIRED_PARAMETER_ADDED, `${label} was added and is required`);
+        context.report(Kind.REQUIRED_PARAMETER_ADDED, `${label} was added and is required`, `parameter:${key}`);
       }
       continue;
     }
 
     if (afterParameter.required === true && beforeParameter.required !== true) {
-      context.report(Kind.PARAMETER_BECAME_REQUIRED, `${label} is now required`);
+      context.report(Kind.PARAMETER_BECAME_REQUIRED, `${label} is now required`, `parameter:${key}`);
     }
     compareSchemas(context, beforeParameter.schema, afterParameter.schema, {
       direction: 'request',
       where: label,
+      scope: `parameter:${key}`,
     });
   }
 }
@@ -173,7 +178,7 @@ function compareRequestBodies(context, rawBefore, rawAfter) {
   if (!isObject(after)) return; // Body removed or never existed: clients aren't affected.
 
   if (after.required === true && before?.required !== true) {
-    context.report(Kind.REQUEST_BODY_BECAME_REQUIRED, 'A request body is now required');
+    context.report(Kind.REQUEST_BODY_BECAME_REQUIRED, 'A request body is now required', 'request-body');
   }
   if (!isObject(before)) return;
 
@@ -181,12 +186,13 @@ function compareRequestBodies(context, rawBefore, rawAfter) {
   for (const [mediaType, beforeMedia] of Object.entries(isObject(before.content) ? before.content : {})) {
     const afterMedia = afterContent[mediaType];
     if (!afterMedia) {
-      context.report(Kind.REQUEST_MEDIA_TYPE_REMOVED, `Request body no longer accepts ${mediaType}`);
+      context.report(Kind.REQUEST_MEDIA_TYPE_REMOVED, `Request body no longer accepts ${mediaType}`, `request-body|${mediaType}`);
       continue;
     }
     compareSchemas(context, beforeMedia?.schema, afterMedia?.schema, {
       direction: 'request',
       where: 'Request body',
+      scope: 'request-body',
     });
   }
 }
@@ -205,7 +211,7 @@ function compareResponses(context, beforeResponses, afterResponses) {
 
     const afterResponse = resolveRef(context.afterSpec, afterAll[status]);
     if (!isObject(afterResponse)) {
-      context.report(Kind.RESPONSE_REMOVED, `Success response ${status} was removed`);
+      context.report(Kind.RESPONSE_REMOVED, `Success response ${status} was removed`, `response:${status}`);
       continue;
     }
 
@@ -215,12 +221,13 @@ function compareResponses(context, beforeResponses, afterResponses) {
     for (const [mediaType, beforeMedia] of Object.entries(isObject(beforeResponse?.content) ? beforeResponse.content : {})) {
       const afterMedia = afterContent[mediaType];
       if (!afterMedia) {
-        context.report(Kind.RESPONSE_MEDIA_TYPE_REMOVED, `Response ${status} no longer returns ${mediaType}`);
+        context.report(Kind.RESPONSE_MEDIA_TYPE_REMOVED, `Response ${status} no longer returns ${mediaType}`, `response:${status}|${mediaType}`);
         continue;
       }
       compareSchemas(context, beforeMedia?.schema, afterMedia?.schema, {
         direction: 'response',
         where: `Response ${status}`,
+        scope: `response:${status}`,
       });
     }
   }
@@ -279,7 +286,7 @@ function sortAndDedupe(changes) {
   const methodOrder = (/** @type {string} */ method) => HTTP_METHODS.indexOf(method.toLowerCase());
   return changes
     .filter((change) => {
-      const key = `${change.method}|${change.path}|${change.kind}|${change.detail}`;
+      const key = `${change.method}|${change.path}|${change.kind}|${change.subject}|${change.detail}`;
       if (seen.has(key)) return false;
       seen.add(key);
       return true;

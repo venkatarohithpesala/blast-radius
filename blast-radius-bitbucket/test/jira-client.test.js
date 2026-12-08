@@ -43,7 +43,7 @@ describe('reportBreakingChanges', () => {
 
     const verdict = await client.reportBreakingChanges({ hello: 'world' });
 
-    assert.deepEqual(verdict, { verdict: 'blocked', message: 'Ack needed', affectedTeams: ['Checkout'] });
+    assert.deepEqual(verdict, { verdict: 'blocked', message: 'Ack needed', affectedTeams: ['Checkout'], teams: [], providerWorkItem: null });
     assert.equal(requests.length, 1);
     const [request] = requests;
     assert.equal(request.url, URL);
@@ -84,12 +84,36 @@ describe('reportBreakingChanges', () => {
 
 describe('parseVerdict', () => {
   test('accepts both verdicts and cleans up the team list', () => {
-    assert.deepEqual(parseVerdict('{"verdict":"passed"}'), { verdict: 'passed', message: '', affectedTeams: [] });
+    assert.deepEqual(parseVerdict('{"verdict":"passed"}'), { verdict: 'passed', message: '', affectedTeams: [], teams: [], providerWorkItem: null });
     assert.deepEqual(parseVerdict('{"verdict":"blocked","message":"m","affectedTeams":["A",3,null,"B"]}'), {
       verdict: 'blocked',
       message: 'm',
       affectedTeams: ['A', 'B'],
+      teams: [],
+      providerWorkItem: null,
     });
+  });
+
+  test('reads the team details for the PR report, dropping anything malformed', () => {
+    const verdict = parseVerdict(
+      JSON.stringify({
+        verdict: 'blocked',
+        message: 'm',
+        affectedTeams: ['Ledger'],
+        providerWorkItem: 'PAY-1',
+        teams: [
+          { team: 'Ledger', project: 'LED', workItem: 'LED-1', acknowledged: false, operations: ['GET /refunds/{refundId}', 7] },
+          { team: 'No ack flag', operations: [] },
+          'nonsense',
+          { team: 'Checkout', acknowledged: true, operations: [] },
+        ],
+      }),
+    );
+    assert.equal(verdict.providerWorkItem, 'PAY-1');
+    assert.deepEqual(verdict.teams, [
+      { team: 'Ledger', project: 'LED', workItem: 'LED-1', acknowledged: false, operations: ['GET /refunds/{refundId}'] },
+      { team: 'Checkout', project: '', workItem: null, acknowledged: true, operations: [] },
+    ]);
   });
 
   test('never treats a bad reply as a pass', () => {

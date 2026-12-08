@@ -78,22 +78,32 @@ function connectApps({ jiraSecret = SECRET } = {}) {
     jira: createJiraClient({ url: 'https://jira.example/trigger', secret: SECRET, fetch }),
     logger: silentLogger,
   });
-  return { mergeCheck, stores, jiraSite };
+  /** The Blast Radius report Bitbucket would show on the PR (Code Insights). */
+  const prReport = () => bitbucket.reports.get(`${COMMITS.head}/blast-radius`);
+  return { mergeCheck, stores, jiraSite, prReport };
 }
 
 describe('Bitbucket app ↔ Jira app', () => {
   test('the demo PR is blocked with the real teams and work items, then passes once both owners acknowledge', async () => {
-    const { mergeCheck, stores, jiraSite } = connectApps();
+    const { mergeCheck, stores, jiraSite, prReport } = connectApps();
 
     // 1. First check: blocked, naming the affected teams and their new work items.
     const first = await mergeCheck(EVENT);
     assert.equal(first.success, false, first.message);
-    assert.match(first.message, /^4 breaking changes in openapi\.yaml: /);
-    assert.match(
+    assert.equal(
       first.message,
-      /Affected teams: Checkout, Ledger\. Waiting for acknowledgement from Checkout \(CHK-1\), Ledger \(LED-1\)\. Details in PAY-1\.$/,
+      'Waiting for Checkout (CHK-1) and Ledger (LED-1) to acknowledge. 4 breaking API changes in openapi.yaml affect Checkout and Ledger. ' +
+        'Details in the Blast Radius report on this pull request and in PAY-1.',
     );
     assert.deepEqual([...jiraSite.issues.keys()], ['PAY-1', 'CHK-1', 'LED-1']);
+
+    // …and the PR's report shows the same, from the Jira app's real team details.
+    const report = prReport();
+    assert.equal(report.report.result, 'FAILED');
+    assert.match(report.report.details, /^4 breaking API changes in openapi\.yaml affect Checkout and Ledger\. Waiting for/);
+    assert.equal(report.annotations.length, 4);
+    assert.ok(report.annotations.some((a) => a.line === 170 && /Breaks Ledger \(LED-1\)/.test(a.summary)));
+    assert.ok(report.annotations.every((a) => a.severity === 'HIGH'));
 
     // 2. Both owners acknowledge (step 3d adds the button that does this).
     const now = new Date();
@@ -111,8 +121,10 @@ describe('Bitbucket app ↔ Jira app', () => {
     // 3. The check runs again: it passes.
     const second = await mergeCheck(EVENT);
     assert.equal(second.success, true, second.message);
-    assert.match(second.message, /All affected teams acknowledged: Checkout \(CHK-1\), Ledger \(LED-1\)\. Details in PAY-1\.$/);
+    assert.match(second.message, /^All affected teams acknowledged: Checkout \(CHK-1\), Ledger \(LED-1\)\. /);
     assert.equal(jiraSite.issues.size, 3, 'no duplicate work items on the second check');
+    assert.equal(prReport().report.result, 'PASSED');
+    assert.ok(prReport().annotations.every((a) => a.result === 'PASSED' && a.severity === 'MEDIUM'));
   });
 
   test('a wrong shared secret fails the check closed with a clear hint', async () => {

@@ -34,6 +34,8 @@ const CONTRACT_STATUSES = ['added', 'removed', 'modified'];
  * @property {string} path
  * @property {string} kind
  * @property {string} detail
+ * @property {string} [subject]   What exactly changed, wording-free (e.g. "response:200|reason").
+ *                                Sent by Bitbucket app versions from 8 Dec 2026 on.
  * @property {string} contractFile
  */
 
@@ -93,6 +95,7 @@ export function validatePayload(input) {
         path: operation?.path ?? '',
         kind: kind ?? '',
         detail: text(raw.detail, 500, `${where}.detail`, errors) ?? '',
+        ...(raw.subject === undefined ? {} : { subject: text(raw.subject, 500, `${where}.subject`, errors) ?? '' }),
         contractFile: text(raw.contractFile, 300, `${where}.contractFile`, errors) ?? '',
       };
     },

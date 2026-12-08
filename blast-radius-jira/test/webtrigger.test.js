@@ -54,6 +54,8 @@ function fakeJiraSync(options = {}) {
 }
 
 const parse = (response) => ({ status: response.statusCode, body: JSON.parse(response.body) });
+/** The decision part of a reply (the per-team details are tested in pr-record.test.js). */
+const core = ({ verdict, message, affectedTeams }) => ({ verdict, message, affectedTeams });
 
 describe('signature', () => {
   test('matches the Bitbucket app\'s known test value (cross-checked with OpenSSL)', () => {
@@ -125,7 +127,7 @@ describe('web trigger', () => {
     const response = parse(await handler(signedEvent(demoPayload())));
 
     assert.equal(response.status, 200);
-    assert.deepEqual(response.body, {
+    assert.deepEqual(core(response.body), {
       verdict: 'blocked',
       message: 'Waiting for acknowledgement from Checkout, Ledger.',
       affectedTeams: ['Checkout', 'Ledger'],
@@ -223,7 +225,7 @@ describe('web trigger with work items (step 3c)', () => {
 
     const first = parse(await handler(signedEvent(demoPayload())));
     assert.equal(first.status, 200);
-    assert.deepEqual(first.body, {
+    assert.deepEqual(core(first.body), {
       verdict: 'blocked',
       message: 'Waiting for acknowledgement from Checkout, Ledger.',
       affectedTeams: ['Checkout', 'Ledger'],

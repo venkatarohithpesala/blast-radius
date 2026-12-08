@@ -6,10 +6,16 @@
  *             (or the change set was too large to analyse safely);
  *   passed  → no registered team is affected, or every affected team acknowledged.
  *
- * The reply shape `{ verdict, message, affectedTeams }` is what the Bitbucket
- * app expects (blast-radius-bitbucket/src/jira/jira-client.js → parseVerdict).
+ * The reply shape `{ verdict, message, affectedTeams, teams, providerWorkItem }`
+ * is what the Bitbucket app expects (blast-radius-bitbucket/src/jira/jira-client.js
+ * → parseVerdict). `teams` and `providerWorkItem` feed the PR report in Bitbucket;
+ * older Bitbucket versions simply ignore them.
  */
 import { isAcknowledged } from './pr-record.js';
+import { formatOperation } from './operations.js';
+
+/** At most this many teams are described in detail in a reply. */
+export const MAX_REPLY_TEAMS = 50;
 
 /** @typedef {import('./pr-record.js').PrRecord} PrRecord */
 /** @typedef {import('./pr-record.js').TeamState} TeamState */
@@ -19,6 +25,17 @@ import { isAcknowledged } from './pr-record.js';
  * @property {'blocked'|'passed'} verdict
  * @property {string} message
  * @property {string[]} affectedTeams
+ * @property {TeamSummary[]} teams           Each affected team in detail.
+ * @property {string | null} providerWorkItem The provider's work item key (e.g. PAY-1).
+ */
+
+/**
+ * @typedef {Object} TeamSummary
+ * @property {string} team
+ * @property {string} project         Jira space key.
+ * @property {string | null} workItem Migration work item key, once created.
+ * @property {boolean} acknowledged
+ * @property {string[]} operations    The team's operations this PR breaks ("GET /refunds/{refundId}").
  */
 
 /**
@@ -26,6 +43,26 @@ import { isAcknowledged } from './pr-record.js';
  * @returns {Verdict}
  */
 export function buildVerdict(record) {
+  const { verdict, message, affectedTeams } = decide(record);
+  const teams = record.teams
+    .filter((team) => team.active)
+    .slice(0, MAX_REPLY_TEAMS)
+    .map((team) => ({
+      team: team.team,
+      project: team.project,
+      workItem: team.issueKey,
+      acknowledged: isAcknowledged(team),
+      operations: [...new Set(team.changes.map(formatOperation))],
+    }));
+  return { verdict, message, affectedTeams, teams, providerWorkItem: record.providerIssueKey ?? null };
+}
+
+/**
+ * The decision itself.
+ * @param {PrRecord} record
+ * @returns {{ verdict: 'blocked'|'passed', message: string, affectedTeams: string[] }}
+ */
+function decide(record) {
   const active = record.teams.filter((team) => team.active);
   const affectedTeams = active.map((team) => team.team);
 

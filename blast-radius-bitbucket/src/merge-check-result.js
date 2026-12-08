@@ -26,11 +26,17 @@ const CHANGES_TO_LIST = 3;
 /**
  * Result for a completed analysis (and Jira's verdict, if we asked Jira).
  *
+ * When the Blast Radius report was published on the pull request, the message
+ * leads with the decision ("Waiting for Ledger (LED-1) to acknowledge.") and
+ * points to the report, which lists every change. Without a report, the
+ * message itself lists the changes, so nothing is lost.
+ *
  * @param {PullRequestAnalysis} analysis
  * @param {JiraVerdict | null} verdict  null when there were no breaking changes to report.
+ * @param {{ reportPublished?: boolean }} [options]
  * @returns {MergeCheckResult}
  */
-export function buildCheckResult(analysis, verdict) {
+export function buildCheckResult(analysis, verdict, { reportPublished = false } = {}) {
   if (analysis.problems.length > 0) {
     return fail(`Blast Radius can't pass this PR: ${analysis.problems.join(' ')}`);
   }
@@ -50,6 +56,11 @@ export function buildCheckResult(analysis, verdict) {
     return fail('Blast Radius found breaking changes but has no verdict from Jira. Re-run the check.');
   }
 
+  if (reportPublished) {
+    const message = shortMessage(verdict, `${plural(count, 'breaking API change')} in ${files}`, count);
+    return verdict.verdict === 'passed' ? pass(message) : fail(message);
+  }
+
   const summary = `${plural(count, 'breaking change')} in ${files}: ${listChanges(analysis.breakingChanges)}.`;
   const teams =
     verdict.affectedTeams.length > 0 ? ` Affected teams: ${verdict.affectedTeams.join(', ')}.` : '';
@@ -58,6 +69,47 @@ export function buildCheckResult(analysis, verdict) {
   return verdict.verdict === 'passed'
     ? pass(`${summary}${teams}${jiraMessage}`)
     : fail(`${summary}${teams}${jiraMessage}`);
+}
+
+/**
+ * The decision first, then what changed, then where to look.
+ *   "Waiting for Ledger (LED-1) to acknowledge. 4 breaking API changes in
+ *    openapi.yaml affect Checkout and Ledger. Details in the Blast Radius
+ *    report on this pull request and in PAY-1."
+ * @param {JiraVerdict} verdict
+ * @param {string} changes  e.g. "4 breaking API changes in openapi.yaml"
+ * @param {number} count
+ */
+function shortMessage(verdict, changes, count) {
+  const teams = verdict.teams;
+  const pending = teams.filter((team) => !team.acknowledged);
+  let lead;
+  let body = `${changes}.`;
+  if (teams.length === 0) {
+    // Older Jira app (no team details), or no registered team is affected.
+    lead = verdict.message;
+  } else if (verdict.verdict === 'passed' && pending.length === 0) {
+    lead = `All affected teams acknowledged: ${teams.map(describeTeam).join(', ')}.`;
+  } else if (pending.length > 0) {
+    lead = `Waiting for ${joinNames(pending.map(describeTeam))} to acknowledge.`;
+    body = `${changes} ${count === 1 ? 'affects' : 'affect'} ${joinNames(teams.map((team) => team.team))}.`;
+  } else {
+    lead = verdict.message; // e.g. blocked because the PR is too large to analyse.
+  }
+  const where = verdict.providerWorkItem
+    ? `Details in the Blast Radius report on this pull request and in ${verdict.providerWorkItem}.`
+    : 'Details in the Blast Radius report on this pull request.';
+  return [lead, body, where].filter(Boolean).join(' ');
+}
+
+/** "Ledger (LED-1)", or "Ledger" before its work item exists. @param {{ team: string, workItem: string | null }} team */
+function describeTeam(team) {
+  return team.workItem ? `${team.team} (${team.workItem})` : team.team;
+}
+
+/** "Checkout and Ledger", "A, B and C". @param {string[]} names */
+function joinNames(names) {
+  return names.length <= 1 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
 }
 
 /**

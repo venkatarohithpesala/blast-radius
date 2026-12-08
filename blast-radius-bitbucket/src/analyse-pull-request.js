@@ -14,6 +14,7 @@
  */
 import { findBreakingChanges } from './contract/find-breaking-changes.js';
 import { isContractFile, parseContract, ContractParseError } from './contract/parse-contract.js';
+import { findOperationLines } from './report/operation-lines.js';
 
 /** Checking more contract files than this in one PR is refused (fail closed). */
 export const MAX_CONTRACT_FILES = 10;
@@ -42,7 +43,12 @@ export const MAX_CONTRACT_FILES = 10;
  * @property {FileBreakingChange[]} breakingChanges
  * @property {string[]} problems   Reasons the check can't pass (e.g. the new contract is invalid).
  * @property {string[]} notes      Informational only (e.g. old version unreadable, skipped).
+ * @property {Record<string, OperationLines>} operationLines
+ *           Per contract file: the line of each operation in the PR's version
+ *           (for the PR report's line annotations). Not sent to Jira.
  */
+
+/** @typedef {import('./report/operation-lines.js').OperationLines} OperationLines */
 
 /**
  * @param {BitbucketClient} client
@@ -61,7 +67,7 @@ export async function analysePullRequest(client, ref, pullRequestId) {
     .filter((paths) => paths.length > 0);
 
   /** @type {PullRequestAnalysis} */
-  const analysis = { pullRequest, mergeBase, contracts: [], breakingChanges: [], problems: [], notes: [] };
+  const analysis = { pullRequest, mergeBase, contracts: [], breakingChanges: [], problems: [], notes: [], operationLines: {} };
 
   if (contractFiles.length > MAX_CONTRACT_FILES) {
     analysis.problems.push(
@@ -83,6 +89,7 @@ export async function analysePullRequest(client, ref, pullRequestId) {
       breakingChangeCount: result.breakingChanges.length,
     });
     analysis.breakingChanges.push(...result.breakingChanges.map((change) => ({ ...change, contractFile: result.file })));
+    if (result.lines) analysis.operationLines[result.file] = result.lines;
     if (result.problem) analysis.problems.push(result.problem);
     if (result.note) analysis.notes.push(result.note);
   }
@@ -113,8 +120,8 @@ async function analyseContractFile(client, ref, paths, baseCommit, headCommit) {
   /** @type {'added'|'removed'|'modified'} */
   const status = !before ? 'added' : !after ? 'removed' : 'modified';
 
-  /** @type {{ file: string, status: typeof status, breakingChanges: BreakingChange[], problem?: string, note?: string }} */
-  const result = { file, status, breakingChanges: [] };
+  /** @type {{ file: string, status: typeof status, breakingChanges: BreakingChange[], lines?: OperationLines, problem?: string, note?: string }} */
+  const result = { file, status, breakingChanges: [], ...(after ? { lines: findOperationLines(after.text) } : {}) };
 
   // The NEW version must be readable: a broken contract is itself a problem.
   let afterSpec = null;

@@ -10,6 +10,7 @@ import { readMergeCheckEvent } from './merge-check-event.js';
 import { analysePullRequest } from './analyse-pull-request.js';
 import { buildCheckResult, buildErrorResult } from './merge-check-result.js';
 import { MAX_CHANGES_PER_REQUEST } from './jira/jira-client.js';
+import { publishReport } from './report/publish-report.js';
 
 /** @typedef {import('./merge-check-result.js').MergeCheckResult} MergeCheckResult */
 /** @typedef {import('./analyse-pull-request.js').BitbucketClient} BitbucketClient */
@@ -79,8 +80,14 @@ export function createMergeCheck({ bitbucket, jira, logger }) {
           })
         : null;
 
-      const result = buildCheckResult(analysis, verdict);
-      logger.info('merge_check.result', { ...ids, success: result.success, verdict: verdict?.verdict ?? null });
+      const fullResult = buildCheckResult(analysis, verdict);
+
+      // The readable report in the PR's "Reports" panel. Best effort: it never
+      // changes pass/fail. When it is there, the check message can be short and
+      // point to it; when it isn't, the message keeps listing the changes.
+      const reportPublished = await publishReport({ bitbucket, logger, ref, analysis, verdict, result: fullResult });
+      const result = reportPublished ? buildCheckResult(analysis, verdict, { reportPublished }) : fullResult;
+      logger.info('merge_check.result', { ...ids, success: result.success, verdict: verdict?.verdict ?? null, reportPublished });
       return result;
     } catch (error) {
       logger.error('merge_check.failed', {

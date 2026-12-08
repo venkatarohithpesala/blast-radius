@@ -67,8 +67,9 @@ function setup(repo, jiraReply) {
 }
 
 describe('merge check', () => {
-  test('demo PR blocked by Jira: fails and names the changes and teams', async () => {
-    const { check, jiraRequests } = setup(DEMO_REPO, () => ({
+  test('demo PR blocked by Jira, report unavailable: fails and the message itself lists the changes', async () => {
+    // Bitbucket refuses the report, so the message must carry the details.
+    const { check, jiraRequests } = setup({ ...DEMO_REPO, failures: { '/reports/': 403 } }, () => ({
       verdict: 'blocked',
       message: 'Waiting for owners to acknowledge in PAY-123.',
       affectedTeams: ['Checkout', 'Ledger'],
@@ -91,7 +92,7 @@ describe('merge check', () => {
     assert.equal(payload.sourceBranch, 'remove-refund-reason');
     assert.equal(payload.pullRequestId, 1);
     assert.equal(payload.totalBreakingChanges, 4);
-    assert.deepEqual(Object.keys(payload.breakingChanges[0]).sort(), ['contractFile', 'detail', 'kind', 'method', 'path']);
+    assert.deepEqual(Object.keys(payload.breakingChanges[0]).sort(), ['contractFile', 'detail', 'kind', 'method', 'path', 'subject']);
     assert.match(headers['x-blast-signature'], /^[0-9a-f]{64}$/);
   });
 
@@ -99,7 +100,11 @@ describe('merge check', () => {
     const { check } = setup(DEMO_REPO, () => ({ verdict: 'passed', message: 'All owners acknowledged.', affectedTeams: [] }));
     const result = await check(EVENT);
     assert.equal(result.success, true);
-    assert.match(result.message, /All owners acknowledged\.$/);
+    // The report was published, so the message is short and points to it.
+    assert.equal(
+      result.message,
+      'All owners acknowledged. 4 breaking API changes in openapi.yaml. Details in the Blast Radius report on this pull request.',
+    );
   });
 
   test('no contract changes: passes without calling Jira', async () => {

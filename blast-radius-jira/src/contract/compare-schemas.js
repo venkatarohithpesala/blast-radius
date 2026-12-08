@@ -25,8 +25,11 @@ const MAX_SCHEMA_DEPTH = 20;
  * @typedef {Object} CompareContext
  * @property {Record<string, any>} beforeSpec  The whole old document (for $refs).
  * @property {Record<string, any>} afterSpec   The whole new document (for $refs).
- * @property {(kind: import('./breaking-change-kinds.js').BreakingChangeKindValue, detail: string) => void} report
- *           Records one breaking change for the current operation.
+ * @property {(kind: import('./breaking-change-kinds.js').BreakingChangeKindValue, detail: string, subject: string) => void} report
+ *           Records one breaking change for the current operation. `detail` is
+ *           the sentence for people; `subject` says WHAT changed in a stable,
+ *           wording-free form (e.g. "response:200|[].reason"), so rewording a
+ *           message never looks like a different change.
  */
 
 /**
@@ -35,6 +38,7 @@ const MAX_SCHEMA_DEPTH = 20;
  * @typedef {Object} SchemaPosition
  * @property {'request'|'response'} direction  Who sends this data.
  * @property {string} where       Human label of the top level, e.g. "Response 200".
+ * @property {string} scope       Stable id of the top level, e.g. "response:200".
  * @property {string} [field]     Field path inside it, e.g. "data[].reason".
  * @property {number} [depth]     How deep we are (protects against huge schemas).
  * @property {Array<[object, object]>} [stack]  Schema pairs being compared (protects against loops).
@@ -73,24 +77,26 @@ export function compareSchemas(context, rawBefore, rawAfter, position) {
 
   const { direction } = position;
   const label = position.field ? fieldLabel(position.where, position.field) : position.where;
+  const subject = `${position.scope}|${position.field ?? ''}`;
 
   // 1. Type. If the type changed incompatibly, nothing deeper is worth comparing.
   if (isTypeChangeBreaking(before.types, after.types, direction)) {
     context.report(
       Kind.TYPE_CHANGED,
       `${label} changed type from ${describeTypes(before.types)} to ${describeTypes(after.types)}`,
+      subject,
     );
     return;
   }
 
   // 2. Allowed values (enum).
-  compareEnums(context, before.schema, after.schema, direction, label);
+  compareEnums(context, before.schema, after.schema, direction, label, subject);
 
   // 3. Limits such as maxLength or minimum. Only matter for data the client sends.
   if (direction === 'request') {
     const tightened = findTightenedConstraints(before.schema, after.schema);
     if (tightened.length > 0) {
-      context.report(Kind.CONSTRAINT_TIGHTENED, `${label} has stricter rules: ${tightened.join(', ')}`);
+      context.report(Kind.CONSTRAINT_TIGHTENED, `${label} has stricter rules: ${tightened.join(', ')}`, `${subject}|${tightened.join(',')}`);
     }
   }
 
@@ -134,11 +140,11 @@ function compareProperties(context, before, after, position) {
   /** @param {string} name */
   const describe = (name) => {
     const field = joinField(position.field, name);
-    return { field, text: fieldLabel(position.where, field) };
+    return { field, text: fieldLabel(position.where, field), subject: `${position.scope}|${field}` };
   };
 
   for (const [name, rawBeforeProperty] of Object.entries(beforeProperties)) {
-    const { field, text } = describe(name);
+    const { field, text, subject } = describe(name);
     const beforeProperty = resolveRef(context.beforeSpec, rawBeforeProperty);
 
     // Fields that only travel the other way don't count here
@@ -148,19 +154,19 @@ function compareProperties(context, before, after, position) {
 
     if (!Object.prototype.hasOwnProperty.call(afterProperties, name)) {
       if (direction === 'response') {
-        context.report(Kind.RESPONSE_PROPERTY_REMOVED, `${text} was removed`);
+        context.report(Kind.RESPONSE_PROPERTY_REMOVED, `${text} was removed`, subject);
       } else if (after.additionalProperties === false) {
         // Clients still sending the old field will now be rejected.
-        context.report(Kind.REQUEST_PROPERTY_REMOVED, `${text} was removed and is now rejected`);
+        context.report(Kind.REQUEST_PROPERTY_REMOVED, `${text} was removed and is now rejected`, subject);
       }
       continue;
     }
 
     if (direction === 'response' && beforeRequired.has(name) && !afterRequired.has(name)) {
-      context.report(Kind.RESPONSE_PROPERTY_BECAME_OPTIONAL, `${text} may now be missing`);
+      context.report(Kind.RESPONSE_PROPERTY_BECAME_OPTIONAL, `${text} may now be missing`, subject);
     }
     if (direction === 'request' && !beforeRequired.has(name) && afterRequired.has(name)) {
-      context.report(Kind.PROPERTY_BECAME_REQUIRED, `${text} is now required`);
+      context.report(Kind.PROPERTY_BECAME_REQUIRED, `${text} is now required`, subject);
     }
 
     compareSchemas(context, rawBeforeProperty, afterProperties[name], { ...position, field });
@@ -171,7 +177,8 @@ function compareProperties(context, before, after, position) {
     for (const [name, rawAfterProperty] of Object.entries(afterProperties)) {
       if (Object.prototype.hasOwnProperty.call(beforeProperties, name) || !afterRequired.has(name)) continue;
       if (resolveRef(context.afterSpec, rawAfterProperty)?.readOnly === true) continue;
-      context.report(Kind.REQUIRED_PROPERTY_ADDED, `${describe(name).text} was added and is required`);
+      const added = describe(name);
+      context.report(Kind.REQUIRED_PROPERTY_ADDED, `${added.text} was added and is required`, added.subject);
     }
   }
 }
@@ -182,20 +189,21 @@ function compareProperties(context, before, after, position) {
  * @param {Record<string, any>} after
  * @param {'request'|'response'} direction
  * @param {string} label
+ * @param {string} subject
  */
-function compareEnums(context, before, after, direction, label) {
+function compareEnums(context, before, after, direction, label, subject) {
   const beforeValues = Array.isArray(before.enum) ? before.enum : null;
   const afterValues = Array.isArray(after.enum) ? after.enum : null;
 
   if (direction === 'request') {
     if (!afterValues) return; // No restriction now: anything is accepted.
     if (!beforeValues) {
-      context.report(Kind.CONSTRAINT_TIGHTENED, `${label} now only accepts: ${formatValues(afterValues)}`);
+      context.report(Kind.CONSTRAINT_TIGHTENED, `${label} now only accepts: ${formatValues(afterValues)}`, `${subject}|enum=${JSON.stringify(afterValues)}`);
       return;
     }
     const removed = difference(beforeValues, afterValues);
     if (removed.length > 0) {
-      context.report(Kind.ENUM_VALUE_REMOVED, `${label} no longer accepts: ${formatValues(removed)}`);
+      context.report(Kind.ENUM_VALUE_REMOVED, `${label} no longer accepts: ${formatValues(removed)}`, `${subject}|${JSON.stringify(removed)}`);
     }
     return;
   }
@@ -203,7 +211,7 @@ function compareEnums(context, before, after, direction, label) {
   if (!beforeValues || !afterValues) return;
   const added = difference(afterValues, beforeValues);
   if (added.length > 0) {
-    context.report(Kind.ENUM_VALUE_ADDED, `${label} can now return: ${formatValues(added)}`);
+    context.report(Kind.ENUM_VALUE_ADDED, `${label} can now return: ${formatValues(added)}`, `${subject}|${JSON.stringify(added)}`);
   }
 }
 

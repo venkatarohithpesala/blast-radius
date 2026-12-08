@@ -10,8 +10,10 @@ modules:
   bitbucket:mergeCheck:
     - key: blast-radius-bitbucket-merge-check
       function: main
-      name: blast-radius-bitbucket
-      description: Checks pull requests for breaking API changes
+      # Shown on every pull request. (The key above must not change: Bitbucket's
+      # merge check settings refer to it.)
+      name: Blast Radius
+      description: Checks pull requests for breaking API changes and the teams they affect
       triggers:
         - on-code-pushed
   function:
