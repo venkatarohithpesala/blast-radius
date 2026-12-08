@@ -12,7 +12,8 @@
     "coverage": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test --experimental-test-coverage --test-coverage-include=src/** \"test/**/*.test.js\"",
     "typecheck": "tsc --project jsconfig.json",
     "lint": "eslint src/**/*",
-    "check": "npm run lint && npm run typecheck && npm test"
+    "check": "npm run lint && npm run typecheck && npm test",
+    "sync:contract": "node scripts/sync-contract.mjs"
   },
   "devDependencies": {
     "@types/node": "^24.19.4",

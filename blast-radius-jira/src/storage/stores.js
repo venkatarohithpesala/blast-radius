@@ -15,10 +15,17 @@
  * Everything read back from storage is validated again: if stored data is ever
  * damaged or from an older format, we fail clearly instead of acting on it.
  */
+import { WhereConditions } from '@forge/kvs';
 import { validateRegistry, emptyRegistry } from '../domain/registry.js';
 import { recordKey } from '../domain/pr-record.js';
 
 export const REGISTRY_KEY = 'registry';
+/** All PR record keys start with this (see recordKey). */
+const RECORD_PREFIX = 'pr:';
+/** Forge KVS returns at most 100 entries per query page. */
+const PAGE_SIZE = 100;
+/** Upper bound on records read by listRecords, to keep tool calls fast. */
+export const MAX_LISTED_RECORDS = 500;
 
 /**
  * Forge storage values must stay below 240 KiB; we stop a little earlier so a
@@ -30,8 +37,22 @@ export const MAX_VALUE_BYTES = 200 * 1024;
 /** @typedef {import('../domain/pr-record.js').PrRecord} PrRecord */
 
 /**
+ * A key-prefix query, shaped like @forge/kvs's query builder.
+ * @typedef {{
+ *   where(field: 'key', condition: unknown): KeyQuery,
+ *   limit(limit: number): KeyQuery,
+ *   cursor(cursor: string): KeyQuery,
+ *   getMany(): Promise<{ results: Array<{ key: string, value: any }>, nextCursor?: string }>,
+ * }} KeyQuery
+ */
+
+/**
  * The part of the Forge KVS client we use.
- * @typedef {{ get(key: string): Promise<unknown>, set(key: string, value: unknown): Promise<void> }} KeyValueStore
+ * @typedef {{
+ *   get(key: string): Promise<unknown>,
+ *   set(key: string, value: unknown): Promise<void>,
+ *   query(): KeyQuery,
+ * }} KeyValueStore
  */
 
 export class StorageError extends Error {
@@ -92,6 +113,30 @@ export function createStores(kv) {
     async saveRecord(record) {
       assertSize(record, `The record for PR #${record.pullRequestId}`);
       await kv.set(recordKey(record.repository, record.pullRequestId), record);
+    },
+
+    /**
+     * All stored PR records, newest first (used by the Rovo / MCP tools).
+     * Reads at most `max` records (100 per page); damaged entries are skipped.
+     * @param {number} [max]
+     * @returns {Promise<PrRecord[]>}
+     */
+    async listRecords(max = MAX_LISTED_RECORDS) {
+      /** @type {PrRecord[]} */
+      const records = [];
+      /** @type {string | undefined} */
+      let cursor;
+      do {
+        let query = kv.query().where('key', WhereConditions.beginsWith(`${RECORD_PREFIX}`)).limit(PAGE_SIZE);
+        if (cursor) query = query.cursor(cursor);
+        const page = await query.getMany();
+        for (const { value } of page.results) {
+          if (looksLikeRecord(value)) records.push(value);
+        }
+        cursor = page.nextCursor;
+      } while (cursor && records.length < max);
+      // Sort first, then cut: the newest records are the ones worth keeping.
+      return records.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, max);
     },
 
     /**

@@ -25,6 +25,141 @@ modules:
         function: admin-resolver
       render: native
       title: Blast Radius
+  # ── Rovo + MCP ─────────────────────────────────────────────────────────
+  # Five read-only actions (src/rovo.js → src/rovo/actions.js). The same
+  # actions power the Rovo agent below AND the MCP server (rovo:mcp), so
+  # people in Rovo chat and coding agents (Claude Code, Cursor) get the same answers.
+  action:
+    - key: who-consumes
+      name: Who consumes an API operation
+      function: rovo-who-consumes
+      actionVerb: GET
+      description: >-
+        Lists the teams (and their Jira spaces) registered as using an API operation,
+        for example "GET /payments/{paymentId}" or just a path. Use it for "who uses / who calls X?".
+      inputs:
+        operation:
+          title: Operation
+          type: string
+          required: true
+          description: One API operation as "METHOD /path" (for example "GET /refunds/{refundId}"), or just a path to match every method.
+        api:
+          title: API
+          type: string
+          required: false
+          description: Optional API name, id or repository, when several APIs are registered.
+    - key: impact-of-change
+      name: Impact of changing API operations
+      function: rovo-impact
+      actionVerb: GET
+      description: >-
+        Shows which teams would break if the given API operations changed or were removed, which
+        operations each team uses, and open pull requests already touching them. Use it before changing an API.
+      inputs:
+        operations:
+          title: Operations
+          type: string
+          required: true
+          description: One or more operations as "METHOD /path", separated by commas or new lines (a bare path matches every method).
+        api:
+          title: API
+          type: string
+          required: false
+          description: Optional API name, id or repository, when several APIs are registered.
+    - key: check-contract-change
+      name: Check an OpenAPI contract change
+      function: rovo-check-contract
+      actionVerb: GET
+      description: >-
+        Compares an OpenAPI file before and after an edit, lists every breaking change, and names the
+        teams each one affects. Use it to check a contract edit before opening a pull request.
+      inputs:
+        beforeSpec:
+          title: OpenAPI before
+          type: string
+          required: true
+          description: The full OpenAPI 3 file (YAML or JSON) before the change.
+        afterSpec:
+          title: OpenAPI after
+          type: string
+          required: true
+          description: The full OpenAPI 3 file (YAML or JSON) after the change.
+        api:
+          title: API
+          type: string
+          required: false
+          description: Optional API name, id or repository this file belongs to, when several APIs are registered.
+    - key: draft-migration-note
+      name: Draft a migration note for a team
+      function: rovo-draft-note
+      actionVerb: GET
+      description: >-
+        Gathers the breaking changes that affect one consumer team in a pull request checked by Blast
+        Radius, with their work items, and returns a ready-to-send migration note.
+      inputs:
+        team:
+          title: Team
+          type: string
+          required: true
+          description: The consumer team's name, id or Jira space key (for example "Ledger" or "LED").
+        pullRequestId:
+          title: Pull request number
+          type: integer
+          required: false
+          description: Optional pull request number; without it, the team's most recent affecting pull request is used.
+    - key: pending-acknowledgements
+      name: Pending acknowledgements
+      function: rovo-pending-acks
+      actionVerb: GET
+      description: >-
+        Lists breaking changes still waiting for a team's acknowledgement, with their work items.
+        Without a team, lists the teams the asking user owns.
+      inputs:
+        team:
+          title: Team
+          type: string
+          required: false
+          description: Optional team name, id or Jira space key. Leave empty for the asking user's own teams.
+  rovo:agent:
+    - key: blast-radius-agent
+      name: Blast Radius
+      description: Answers "what breaks, and for whom?" for API contract changes, and drafts migration notes for affected teams.
+      prompt: resource:agent-prompts;agent.md
+      conversationStarters:
+        - Who uses GET /refunds/{refundId}?
+        - What breaks if I change POST /refunds?
+        - Draft a migration note for Ledger
+        - What do I still need to acknowledge?
+      actions:
+        - who-consumes
+        - impact-of-change
+        - check-contract-change
+        - draft-migration-note
+        - pending-acknowledgements
+      skills:
+        - api-contract-impact
+  # The MCP server: external clients connect to https://mcp.atlassian.com/forge/<app id>.
+  rovo:mcp:
+    - key: blast-radius-mcp
+      name: Blast Radius
+      tools:
+        - who-consumes
+        - impact-of-change
+        - check-contract-change
+        - draft-migration-note
+        - pending-acknowledgements
+  # How coding agents should use the tools: skills/api-contract-impact/SKILL.md.
+  rovo:skill:
+    - key: api-contract-impact
+      source:
+        dir: skills/api-contract-impact
+      dependencies:
+        tools:
+          - who-consumes
+          - impact-of-change
+          - check-contract-change
+          - draft-migration-note
+          - pending-acknowledgements
   webtrigger:
     - key: blast-ingest
       function: ingest
@@ -40,11 +175,24 @@ modules:
       handler: panel.handler
     - key: panel-status
       handler: panel.status
+    - key: rovo-who-consumes
+      handler: rovo.whoConsumes
+    - key: rovo-impact
+      handler: rovo.impactOfChange
+    - key: rovo-check-contract
+      handler: rovo.checkContractChange
+    - key: rovo-draft-note
+      handler: rovo.draftMigrationNote
+    - key: rovo-pending-acks
+      handler: rovo.pendingAcknowledgements
 resources:
   - key: admin
     path: src/frontend/admin.jsx
   - key: panel
     path: src/frontend/panel.jsx
+  # The Rovo agent's instructions (rovo:agent → prompt).
+  - key: agent-prompts
+    path: prompts
 permissions:
   scopes:
     # Forge key-value storage: the consumer registry and per-PR records.
@@ -54,6 +202,16 @@ permissions:
     # Create work items, link them, tag them, comment on acknowledgement — src/jira/jira-api.js.
     - write:jira-work
 app:
+  # Required for apps with rovo:mcp / rovo:skill (enforced from 5 Jan 2027).
+  # Skills are published as "<tag>-<skill name>", e.g. blast-api-contract-impact.
+  # Limits: tag ≤ 8 chars, description ≤ 100, all keywords together ≤ 50.
+  rovo:
+    tag: blast
+    description: Find which teams a breaking API change affects, and track their sign-off.
+    keywords:
+      - api-contracts
+      - breaking-changes
+      - consumers
   runtime:
     name: nodejs24.x
     memoryMB: 256

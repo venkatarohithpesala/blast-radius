@@ -22,6 +22,8 @@
     "src/jira/**/*.js",
     "src/work-items/**/*.js",
     "src/panel/**/*.js",
+    "src/rovo/**/*.js",
+    "src/contract/**/*.js",
     "src/ingest.js"
   ]
 }
