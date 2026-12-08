@@ -12,14 +12,14 @@
  *   - at most one reminder per team per day;
  *   - at most 3 reminders for the same set of changes (new changes start over,
  *     because the team must look at them again anyway);
- *   - no reminders for pull requests with no activity for 14 days
- *     (probably merged, declined or abandoned);
+ *   - no reminders once a pull request is merged or declined, nor for pull
+ *     requests with no activity for 14 days (probably abandoned);
  *   - at most 25 reminders per run, oldest waits first.
  *
  * The rules are pure functions (unit tested); createReminderJob does the
  * storage reads, Jira comments and logging.
  */
-import { isAcknowledged } from '../domain/pr-record.js';
+import { isAcknowledged, isOpen } from '../domain/pr-record.js';
 import { reminderComment } from '../work-items/content.js';
 
 const HOUR = 60 * 60 * 1000;
@@ -72,6 +72,7 @@ export function findWaitingTeams(records, now, rules = REMINDER_RULES) {
   /** @type {WaitingTeam[]} */
   const waiting = [];
   for (const record of records) {
+    if (!isOpen(record)) continue;
     // A PR nobody has pushed to or acknowledged for weeks: stop reminding.
     const lastActivity = Date.parse(record.updatedAt);
     if (!(nowMs - lastActivity < rules.quietDaysToStop * DAY)) continue;

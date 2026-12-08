@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { buildDashboard, DASHBOARD_LIMITS } from '../src/dashboard/build-dashboard.js';
 import { createDashboardActions } from '../src/dashboard/dashboard-actions.js';
 import { createStores, REGISTRY_KEY, reminderKey } from '../src/storage/stores.js';
-import { applyIssueKeys, acknowledge } from '../src/domain/pr-record.js';
+import { applyIssueKeys, acknowledge, markClosed } from '../src/domain/pr-record.js';
 import { createMemoryKv } from './helpers/memory-kv.js';
 import { demoRegistry, demoRecord, DEMO_CHANGES, REPOSITORY_UUID, CHECKOUT_OWNER, LEDGER_OWNER } from './helpers/demo.js';
 
@@ -40,7 +40,7 @@ const build = (records, now = daysLater(2), extra = {}) =>
 describe('tiles', () => {
   test('counts blocked PRs, waiting acknowledgements, changes caught, teams and APIs', () => {
     const { totals } = build([pr3(), pr2()]);
-    assert.deepEqual(totals, { blockedPullRequests: 2, waitingAcknowledgements: 3, breakingChangesCaught: 5, teams: 2, apis: 1 });
+    assert.deepEqual(totals, { blockedPullRequests: 2, waitingAcknowledgements: 3, breakingChangesCaught: 5, mergedBeforeAcknowledgement: 0, teams: 2, apis: 1 });
   });
 
   test('breaking changes caught only counts the last 30 days', () => {
@@ -50,7 +50,7 @@ describe('tiles', () => {
 
   test('an empty site shows zeros, not errors', () => {
     const empty = buildDashboard({ registry: { apis: [], consumers: [] }, records: [], now: CHECKED });
-    assert.deepEqual(empty.totals, { blockedPullRequests: 0, waitingAcknowledgements: 0, breakingChangesCaught: 0, teams: 0, apis: 0 });
+    assert.deepEqual(empty.totals, { blockedPullRequests: 0, waitingAcknowledgements: 0, breakingChangesCaught: 0, mergedBeforeAcknowledgement: 0, teams: 0, apis: 0 });
     assert.deepEqual([empty.pullRequests, empty.waiting, empty.apis, empty.activity], [[], [], [], []]);
   });
 });
@@ -220,5 +220,32 @@ describe('loading from storage', () => {
     assert.equal(dashboard.totals.blockedPullRequests, 1);
     assert.deepEqual(dashboard.waiting.map((w) => w.remindersSent), [0, 1]);
     assert.equal(dashboard.generatedAt, daysLater(2).toISOString());
+  });
+});
+
+describe('merged and declined pull requests', () => {
+  test('merged before a team acknowledged: listed as merged, counted, and nobody is waiting any more', () => {
+    const merged = markClosed(acknowledge(pr2(), 'checkout', CHECKOUT_OWNER, daysLater(1)).record, 'merged', daysLater(1.5), daysLater(1.5)).record;
+    const dashboard = build([pr3(), merged]);
+
+    assert.deepEqual(dashboard.pullRequests.map((p) => `#${p.id}:${p.status}`), ['#3:blocked', '#2:merged']);
+    const row = dashboard.pullRequests[1];
+    assert.deepEqual(row.mergedBeforeAcknowledgement, ['Ledger']);
+    assert.equal(row.closedAt, daysLater(1.5).toISOString());
+    assert.equal(dashboard.totals.blockedPullRequests, 1);
+    assert.equal(dashboard.totals.mergedBeforeAcknowledgement, 1);
+    assert.deepEqual(dashboard.waiting.map((w) => w.workItem), ['LED-2'], 'PR #2 is closed: nobody waits for it');
+    const [api] = dashboard.apis;
+    assert.deepEqual(api.operations.find((o) => o.operation === 'POST /refunds').openPullRequests, [], 'closed PRs are not "open"');
+    assert.ok(dashboard.activity.some((a) => a.event === 'pr_merged' && a.detail === 'Pull request merged before Ledger acknowledged'));
+  });
+
+  test('declined: listed as declined, never counted as merged early', () => {
+    const declined = markClosed(pr2(), 'declined', daysLater(1), daysLater(1)).record;
+    const dashboard = build([declined]);
+    assert.equal(dashboard.pullRequests[0].status, 'declined');
+    assert.deepEqual(dashboard.pullRequests[0].mergedBeforeAcknowledgement, []);
+    assert.equal(dashboard.totals.mergedBeforeAcknowledgement, 0);
+    assert.equal(dashboard.totals.waitingAcknowledgements, 0);
   });
 });

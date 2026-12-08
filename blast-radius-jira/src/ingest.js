@@ -49,4 +49,5 @@ export const handler = async (event) =>
     now: () => new Date(),
     logger,
     syncWorkItems,
+    jira,
   })(event);

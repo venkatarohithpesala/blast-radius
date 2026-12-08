@@ -50,6 +50,8 @@ const PR_STATUS = {
   blocked: { appearance: 'removed', label: 'Blocked' },
   ready: { appearance: 'success', label: 'Ready to merge' },
   no_impact: { appearance: 'default', label: 'No team affected' },
+  merged: { appearance: 'new', label: 'Merged' },
+  declined: { appearance: 'default', label: 'Declined' },
   inactive: { appearance: 'default', label: 'Inactive (14+ days)' },
 };
 
@@ -63,6 +65,8 @@ const EVENTS = {
   migration_issue_created: { appearance: 'new', label: 'Work item created' },
   provider_issue_linked: { appearance: 'new', label: 'Provider work item' },
   reminder_sent: { appearance: 'inprogress', label: 'Reminder sent' },
+  pr_merged: { appearance: 'new', label: 'Merged' },
+  pr_declined: { appearance: 'default', label: 'Declined' },
 };
 
 const tileStyle = xcss({
@@ -151,6 +155,7 @@ const App = () => {
         <Tile label="Pull requests blocked" value={totals.blockedPullRequests} />
         <Tile label="Acknowledgements waiting" value={totals.waitingAcknowledgements} />
         <Tile label="Breaking changes caught (30 days)" value={totals.breakingChangesCaught} />
+        <Tile label="Merged before acknowledgement" value={totals.mergedBeforeAcknowledgement} />
         <Tile label="Consumer teams" value={totals.teams} />
         <Tile label="APIs watched" value={totals.apis} />
       </Inline>
@@ -232,7 +237,7 @@ const PullRequests = ({ rows, truncated, now }) => {
       { key: 'api', content: row.apiName },
       { key: 'changes', content: String(row.breakingChanges) },
       { key: 'teams', content: <TeamLozenges teams={row.teams} /> },
-      { key: 'status', content: <Lozenge appearance={PR_STATUS[row.status].appearance}>{PR_STATUS[row.status].label}</Lozenge> },
+      { key: 'status', content: <PullRequestStatus row={row} now={now} /> },
       { key: 'provider', content: row.providerWorkItem ? <WorkItemLink workItem={row.providerWorkItem} /> : '—' },
       { key: 'activity', content: <When at={row.lastActivity} now={now} /> },
     ],
@@ -243,6 +248,33 @@ const PullRequests = ({ rows, truncated, now }) => {
       {truncated && <Text color="color.text.subtle">Showing the most relevant pull requests only.</Text>}
     </Stack>
   );
+};
+
+/**
+ * The PR's status; a merged PR that some team had not acknowledged says who,
+ * because those teams may already be broken.
+ */
+const PullRequestStatus = ({ row, now }) => {
+  const status = PR_STATUS[row.status] ?? { appearance: 'default', label: row.status };
+  const lozenge = <Lozenge appearance={status.appearance}>{status.label}</Lozenge>;
+  if (row.status === 'merged' && row.mergedBeforeAcknowledgement.length > 0) {
+    return (
+      <Stack space="space.050">
+        {lozenge}
+        <Tooltip content="The pull request was merged while these teams had not acknowledged. They were warned on their work items.">
+          <Lozenge appearance="removed">{`Before ${row.mergedBeforeAcknowledgement.join(', ')} acknowledged`}</Lozenge>
+        </Tooltip>
+      </Stack>
+    );
+  }
+  if (row.closedAt) {
+    return (
+      <Tooltip content={`${status.label} ${age(row.closedAt, now)}`}>
+        {lozenge}
+      </Tooltip>
+    );
+  }
+  return lozenge;
 };
 
 /** Each team as a lozenge: green = acknowledged, yellow = waiting; the tooltip says more. */

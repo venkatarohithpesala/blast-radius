@@ -78,6 +78,16 @@ export const MAX_HISTORY = 50;
  * @property {HistoryEntry[]} history
  * @property {string} createdAt
  * @property {string} updatedAt
+ * @property {PullRequestState} [state]       Missing on records saved before 9 Dec 2026: open.
+ * @property {string | null} [closedAt]       When it was merged or declined (ISO).
+ * @property {string[]} [closedWithoutAcknowledgement]
+ *           Teams that had not acknowledged when the PR was merged (empty when declined).
+ */
+
+/**
+ * Whether the pull request is still open. Bitbucket tells us when it is
+ * merged or declined (blast-radius-bitbucket → pull-request-closed.js).
+ * @typedef {'open' | 'merged' | 'declined'} PullRequestState
  */
 
 /**
@@ -132,6 +142,14 @@ function isSubjectUpgrade(previous, acknowledgement, changes) {
     changes.every((c) => typeof c.subject === 'string') &&
     outlineOf(previous.changes) === outlineOf(changes)
   );
+}
+
+/**
+ * Is the pull request still open? (Records saved before 9 Dec have no state: open.)
+ * @param {PrRecord} record
+ */
+export function isOpen(record) {
+  return (record.state ?? 'open') === 'open';
 }
 
 /**
@@ -229,6 +247,53 @@ export function reconcileRecord(existing, payload, impact, now) {
     history: [...(existing?.history ?? []), ...events].slice(-MAX_HISTORY),
     createdAt: existing?.createdAt ?? at,
     updatedAt: at,
+    // Bitbucket only checks open pull requests, so a check means it is open
+    // (for example a declined PR that was reopened).
+    state: 'open',
+    closedAt: null,
+    closedWithoutAcknowledgement: [],
+  };
+}
+
+/**
+ * Record that the pull request was merged or declined.
+ *
+ * Merged while some affected team had not acknowledged (possible when the
+ * merge check is only "recommended", e.g. on Bitbucket's Free plan): those
+ * teams are remembered, so Blast Radius can warn them and show it.
+ *
+ * @param {PrRecord} record
+ * @param {'merged' | 'declined'} state
+ * @param {Date} closedAt   When Bitbucket says it happened.
+ * @param {Date} now
+ * @returns {{ record: PrRecord, changed: boolean, unacknowledged: TeamState[] }}
+ *          changed false: it was already recorded (the same event delivered twice).
+ */
+export function markClosed(record, state, closedAt, now) {
+  if (record.state === state) return { record, changed: false, unacknowledged: [] };
+
+  const unacknowledged = state === 'merged' ? record.teams.filter((team) => team.active && !isAcknowledged(team)) : [];
+  const names = unacknowledged.map((team) => team.team);
+  const detail =
+    state === 'declined'
+      ? 'Pull request declined: these breaking changes will not ship'
+      : names.length > 0
+        ? `Pull request merged before ${joinNames(names)} acknowledged`
+        : 'Pull request merged; every affected team had acknowledged';
+  const at = now.toISOString();
+  return {
+    record: {
+      ...record,
+      state,
+      closedAt: closedAt.toISOString(),
+      closedWithoutAcknowledgement: names,
+      history: [...record.history, { at: closedAt.toISOString(), event: state === 'merged' ? 'pr_merged' : 'pr_declined', detail }].slice(
+        -MAX_HISTORY,
+      ),
+      updatedAt: at,
+    },
+    changed: true,
+    unacknowledged,
   };
 }
 
@@ -335,6 +400,11 @@ export function applyIssueKeys(record, keys, now) {
     }
   }
   return result;
+}
+
+/** "Checkout and Ledger", "A, B and C". @param {string[]} names */
+function joinNames(names) {
+  return names.length <= 1 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
 }
 
 /**

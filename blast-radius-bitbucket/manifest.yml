@@ -16,9 +16,19 @@ modules:
       description: Checks pull requests for breaking API changes and the teams they affect
       triggers:
         - on-code-pushed
+  # When a pull request is merged or declined, tell the Jira app
+  # (src/pull-request-closed.js). Needs read:pullrequest:bitbucket (already above).
+  trigger:
+    - key: blast-pr-closed
+      function: pr-closed
+      events:
+        - avi:bitbucket:fulfilled:pullrequest
+        - avi:bitbucket:rejected:pullrequest
   function:
     - key: main
       handler: index.run
+    - key: pr-closed
+      handler: index.onPullRequestClosed
 app:
   runtime:
     name: nodejs24.x

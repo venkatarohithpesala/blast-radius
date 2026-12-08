@@ -10,12 +10,13 @@
  *   apis          → "Dependency map" tab: per API, which teams use which operations
  *   activity      → "Activity" tab: what happened recently, newest first
  *
- * Blast Radius is not told when a pull request is merged or declined (yet), so
- * a PR without any activity for 14 days counts as "inactive": it is still
- * listed, but no longer counted as blocking, the same rule the reminders use.
+ * The Bitbucket app tells Blast Radius when a pull request is merged or
+ * declined; closed PRs stay listed but no longer count as blocking. A PR that
+ * is still open but has had no activity for 14 days counts as "inactive"
+ * (probably abandoned), the same rule the reminders use.
  */
 import { buildVerdict } from '../domain/verdict.js';
-import { isAcknowledged } from '../domain/pr-record.js';
+import { isAcknowledged, isOpen } from '../domain/pr-record.js';
 import { operationKey, parseOperation, formatOperation } from '../domain/operations.js';
 import { pullRequestUrl } from '../work-items/content.js';
 import { REMINDER_RULES } from '../reminders/reminders.js';
@@ -34,11 +35,13 @@ export const CAUGHT_WINDOW_DAYS = 30;
 /** @typedef {import('../storage/stores.js').ReminderState} ReminderState */
 
 /**
- * @typedef {'blocked' | 'ready' | 'no_impact' | 'inactive'} PullRequestStatus
+ * @typedef {'blocked' | 'ready' | 'no_impact' | 'merged' | 'declined' | 'inactive'} PullRequestStatus
  *   blocked   – an affected team still has to acknowledge (or the change was too big to check)
  *   ready     – every affected team acknowledged
  *   no_impact – breaking changes, but no registered team uses those operations
- *   inactive  – no activity for 14 days (probably merged, declined or abandoned)
+ *   merged    – merged (see mergedBeforeAcknowledgement)
+ *   declined  – declined: the changes will not ship
+ *   inactive  – still open, but no activity for 14 days (probably abandoned)
  */
 
 /**
@@ -62,6 +65,8 @@ export const CAUGHT_WINDOW_DAYS = 30;
  * @property {DashboardTeam[]} teams    Teams currently affected.
  * @property {string | null} providerWorkItem
  * @property {string} lastActivity      ISO time.
+ * @property {string | null} closedAt   When it was merged or declined.
+ * @property {string[]} mergedBeforeAcknowledgement  Teams that had not acknowledged when it was merged.
  */
 
 /**
@@ -116,7 +121,7 @@ export const CAUGHT_WINDOW_DAYS = 30;
 /**
  * @typedef {Object} Dashboard
  * @property {string} generatedAt
- * @property {{ blockedPullRequests: number, waitingAcknowledgements: number, breakingChangesCaught: number, teams: number, apis: number }} totals
+ * @property {{ blockedPullRequests: number, waitingAcknowledgements: number, breakingChangesCaught: number, mergedBeforeAcknowledgement: number, teams: number, apis: number }} totals
  * @property {PullRequestRow[]} pullRequests
  * @property {WaitingRow[]} waiting
  * @property {ApiMap[]} apis
@@ -134,11 +139,12 @@ export const CAUGHT_WINDOW_DAYS = 30;
  */
 export function buildDashboard({ registry, records, reminders = new Map(), now }) {
   const nowMs = now.getTime();
+  /** Open and not abandoned: counts as blocking, waiting, and in the dependency map. */
   const isActive = (/** @type {PrRecord} */ record) =>
-    nowMs - Date.parse(record.updatedAt) < REMINDER_RULES.quietDaysToStop * DAY;
+    isOpen(record) && nowMs - Date.parse(record.updatedAt) < REMINDER_RULES.quietDaysToStop * DAY;
 
   const rows = records.map((record) => pullRequestRow(record, isActive(record)));
-  const statusOrder = { blocked: 0, ready: 1, no_impact: 2, inactive: 3 };
+  const statusOrder = { blocked: 0, ready: 1, no_impact: 2, merged: 3, declined: 4, inactive: 5 };
   const pullRequests = [...rows].sort(
     (a, b) => statusOrder[a.status] - statusOrder[b.status] || b.lastActivity.localeCompare(a.lastActivity),
   );
@@ -174,6 +180,7 @@ export function buildDashboard({ registry, records, reminders = new Map(), now }
       breakingChangesCaught: records
         .filter((record) => Date.parse(record.updatedAt) >= caughtSince)
         .reduce((sum, record) => sum + record.totalBreakingChanges, 0),
+      mergedBeforeAcknowledgement: rows.filter((row) => row.mergedBeforeAcknowledgement.length > 0).length,
       teams: registry.consumers.length,
       apis: registry.apis.length,
     },
@@ -207,7 +214,8 @@ function pullRequestRow(record, active) {
     });
   /** @type {PullRequestStatus} */
   let status;
-  if (!active) status = 'inactive';
+  if (record.state === 'merged' || record.state === 'declined') status = record.state;
+  else if (!active) status = 'inactive';
   else if (buildVerdict(record).verdict === 'blocked') status = 'blocked';
   else status = teams.length > 0 ? 'ready' : 'no_impact';
 
@@ -223,6 +231,8 @@ function pullRequestRow(record, active) {
     teams,
     providerWorkItem: record.providerIssueKey ?? null,
     lastActivity: record.updatedAt,
+    closedAt: record.closedAt ?? null,
+    mergedBeforeAcknowledgement: record.state === 'merged' ? record.closedWithoutAcknowledgement ?? [] : [],
   };
 }
 

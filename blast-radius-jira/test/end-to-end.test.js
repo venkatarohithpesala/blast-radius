@@ -17,6 +17,7 @@ import { createMergeCheck } from '../../blast-radius-bitbucket/src/merge-check.j
 import { createBitbucketClient } from '../../blast-radius-bitbucket/src/bitbucket/bitbucket-client.js';
 import { createJiraClient } from '../../blast-radius-bitbucket/src/jira/jira-client.js';
 import { createFakeBitbucket, WORKSPACE, REPOSITORY } from '../../blast-radius-bitbucket/test/helpers/fake-bitbucket.js';
+import { createPullRequestClosedHandler } from '../../blast-radius-bitbucket/src/pull-request-closed.js';
 
 // The Jira app's real code.
 import { createIngestHandler } from '../src/webtrigger/handle-ingest.js';
@@ -52,7 +53,14 @@ function connectApps({ jiraSecret = SECRET } = {}) {
   const stores = createStores(createMemoryKv({ [REGISTRY_KEY]: demoRegistry() }));
   const jiraSite = createFakeJira();
   const syncWorkItems = createWorkItemSync({ jira: createJiraApi(jiraSite.request), logger: silentLogger });
-  const ingest = createIngestHandler({ secret: jiraSecret, stores, now: () => new Date(), logger: silentLogger, syncWorkItems });
+  const ingest = createIngestHandler({
+    secret: jiraSecret,
+    stores,
+    now: () => new Date(),
+    logger: silentLogger,
+    syncWorkItems,
+    jira: createJiraApi(jiraSite.request),
+  });
 
   // The Bitbucket app's fetch goes straight into the Jira web trigger handler,
   // with headers shaped the way Forge delivers them (lower-case names, array values).
@@ -73,14 +81,21 @@ function connectApps({ jiraSecret = SECRET } = {}) {
     diffstat: [{ status: 'modified', old: 'openapi.yaml', new: 'openapi.yaml' }],
   });
 
+  const jiraClient = createJiraClient({ url: 'https://jira.example/trigger', secret: SECRET, fetch });
   const mergeCheck = createMergeCheck({
     bitbucket: createBitbucketClient(bitbucket.request),
-    jira: createJiraClient({ url: 'https://jira.example/trigger', secret: SECRET, fetch }),
+    jira: jiraClient,
     logger: silentLogger,
+  });
+  /** The Bitbucket app's real "pull request merged / declined" handler. */
+  const lines = [];
+  const pullRequestClosed = createPullRequestClosedHandler({
+    jira: jiraClient,
+    logger: { info: (event, f) => lines.push({ event, ...f }), warn: (event, f) => lines.push({ event, ...f }), error: (event, f) => lines.push({ event, ...f }) },
   });
   /** The Blast Radius report Bitbucket would show on the PR (Code Insights). */
   const prReport = () => bitbucket.reports.get(`${COMMITS.head}/blast-radius`);
-  return { mergeCheck, stores, jiraSite, prReport };
+  return { mergeCheck, stores, jiraSite, prReport, pullRequestClosed, closedLog: lines };
 }
 
 describe('Bitbucket app ↔ Jira app', () => {
@@ -132,5 +147,45 @@ describe('Bitbucket app ↔ Jira app', () => {
     const result = await mergeCheck(EVENT);
     assert.equal(result.success, false);
     assert.match(result.message, /same shared secret/);
+  });
+});
+
+describe('Bitbucket app ↔ Jira app: merged and declined', () => {
+  const closedEvent = (eventType, state) => ({
+    eventType,
+    timestamp: new Date().toISOString(),
+    workspace: { uuid: WORKSPACE },
+    repository: { uuid: REPOSITORY, slug: 'payments-api' },
+    pullrequest: { id: 2, state },
+  });
+
+  test('merged before Ledger acknowledged: Jira records it and warns Ledger on LED-1', async () => {
+    const { mergeCheck, stores, jiraSite, pullRequestClosed, closedLog } = connectApps();
+    await mergeCheck(EVENT);
+    const record = await stores.getRecord(REPOSITORY, 2);
+    await stores.saveRecord(acknowledge(record, 'checkout', CHECKOUT_OWNER, new Date()).record);
+
+    await pullRequestClosed(closedEvent('avi:bitbucket:fulfilled:pullrequest', 'MERGED'));
+
+    assert.deepEqual(closedLog.map((l) => [l.event, l.tracked]), [['pr_closed.reported', true]]);
+    const saved = await stores.getRecord(REPOSITORY, 2);
+    assert.equal(saved.state, 'merged');
+    assert.deepEqual(saved.closedWithoutAcknowledgement, ['Ledger']);
+    assert.match(JSON.stringify(jiraSite.issues.get('LED-1').comments), /was merged before Ledger acknowledged/);
+    assert.deepEqual(jiraSite.issues.get('CHK-1').comments, [], 'Checkout had acknowledged: no warning');
+    assert.match(JSON.stringify(jiraSite.issues.get('PAY-1').comments), /was merged before Ledger acknowledged/);
+  });
+
+  test('declined: Jira records it; a PR it never tracked is simply "not tracked"', async () => {
+    const { mergeCheck, stores, pullRequestClosed, closedLog } = connectApps();
+    await mergeCheck(EVENT);
+    await pullRequestClosed(closedEvent('avi:bitbucket:rejected:pullrequest', 'DECLINED'));
+    assert.equal((await stores.getRecord(REPOSITORY, 2)).state, 'declined');
+
+    await pullRequestClosed({ ...closedEvent('avi:bitbucket:fulfilled:pullrequest', 'MERGED'), pullrequest: { id: 77, state: 'MERGED' } });
+    assert.deepEqual(closedLog.map((l) => [l.event, l.pullRequestId, l.tracked]), [
+      ['pr_closed.reported', 2, true],
+      ['pr_closed.reported', 77, false],
+    ]);
   });
 });

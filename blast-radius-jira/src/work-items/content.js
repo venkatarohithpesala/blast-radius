@@ -170,6 +170,64 @@ export function reminderComment(record, team, { waitingDays, number, max }) {
   );
 }
 
+/**
+ * On a team's migration work item when the PR was merged before the team
+ * acknowledged (the merge check was only "recommended", or was overridden).
+ * @param {PrRecord} record
+ * @param {TeamState} team
+ * @returns {object} ADF document
+ */
+export function mergedEarlyComment(record, team) {
+  return doc(
+    paragraph(
+      text('⚠️ '),
+      mention(team.owner),
+      text(`, `),
+      link(pullRequestLabel(record), pullRequestUrl(record)),
+      text(` was merged before ${team.team} acknowledged its breaking changes to the ${apiName(record)}.`),
+    ),
+    paragraph(
+      text('The changes may already be live. Check your integration now: what breaks is listed in this work item and in the Blast Radius panel.'),
+    ),
+    footer(),
+  );
+}
+
+/**
+ * On each migration work item when the PR was declined.
+ * @param {PrRecord} record
+ * @returns {object} ADF document
+ */
+export function declinedComment(record) {
+  return doc(
+    paragraph(
+      text('ℹ️ '),
+      link(pullRequestLabel(record), pullRequestUrl(record)),
+      text(' was declined, so these breaking changes will not ship. Nothing needs to be migrated for this pull request; this work item can be closed.'),
+    ),
+    footer(),
+  );
+}
+
+/**
+ * On the provider work item when the PR was merged or declined: the outcome
+ * for every affected team, in one place.
+ * @param {PrRecord} record  Already marked closed (markClosed).
+ * @returns {object} ADF document
+ */
+export function providerClosedComment(record) {
+  const late = record.closedWithoutAcknowledgement ?? [];
+  const teams = record.teams.filter((team) => team.active).map((team) => team.team);
+  let outcome;
+  if (record.state === 'declined') outcome = ' was declined: these breaking changes will not ship.';
+  else if (late.length > 0) outcome = ` was merged before ${late.join(', ')} acknowledged. Their migration work items have a warning.`;
+  else outcome = teams.length > 0 ? ` was merged. Every affected team had acknowledged (${teams.join(', ')}).` : ' was merged.';
+  return doc(
+    paragraph(text(record.state === 'declined' ? 'ℹ️ ' : late.length > 0 ? '⚠️ ' : '✅ '), link(pullRequestLabel(record), pullRequestUrl(record)), text(outcome)),
+    footer(),
+  );
+}
+
 // ---------------------------------------------------------------------------
 // Helpers
 

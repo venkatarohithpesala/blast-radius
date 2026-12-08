@@ -43,7 +43,8 @@ import { pullRequestUrl, acknowledgementComment } from '../work-items/content.js
 /**
  * @typedef {Object} PanelView
  * @property {'migration' | 'provider'} role
- * @property {{ id: number, title: string, url: string, repositoryName: string, sourceBranch: string }} pullRequest
+ * @property {{ id: number, title: string, url: string, repositoryName: string, sourceBranch: string,
+ *             state: 'open' | 'merged' | 'declined', closedAt: string | null, mergedBeforeAcknowledgement: string[] }} pullRequest
  * @property {string} apiName
  * @property {string} updatedAt          When this PR's record last changed (ISO).
  * @property {TeamView | null} team      The team (migration work items only).
@@ -155,7 +156,13 @@ export function createPanelActions({ stores, now, jira = null, logger = { info()
       const found = await lookup(issueId);
       if (!found) return null;
       const { record, link } = found;
+      if (record.state === 'declined') return { label: 'PR declined', type: 'default' };
       if (link.consumerId === null) {
+        if (record.state === 'merged') {
+          return (record.closedWithoutAcknowledgement ?? []).length > 0
+            ? { label: 'Merged early', type: 'removed' }
+            : { label: 'Merged', type: 'success' };
+        }
         const active = record.teams.filter((team) => team.active);
         const acked = active.filter(isAcknowledged).length;
         if (active.length === 0) return { label: 'No teams affected', type: 'default' };
@@ -166,7 +173,9 @@ export function createPanelActions({ stores, now, jira = null, logger = { info()
       const team = record.teams.find((candidate) => candidate.consumerId === link.consumerId);
       const status = team ? teamStatus(team) : 'not_affected';
       if (status === 'acknowledged') return { label: 'Acknowledged', type: 'success' };
-      if (status === 'waiting') return { label: 'Needs acknowledgement', type: 'moved' };
+      if (status === 'waiting') {
+        return record.state === 'merged' ? { label: 'Merged before acknowledgement', type: 'removed' } : { label: 'Needs acknowledgement', type: 'moved' };
+      }
       return { label: 'Not affected any more', type: 'default' };
     },
   };
@@ -220,11 +229,16 @@ function toView(record, consumerId, accountId) {
       url: pullRequestUrl(record),
       repositoryName: record.repositoryName,
       sourceBranch: record.sourceBranch,
+      state: record.state ?? 'open',
+      closedAt: record.closedAt ?? null,
+      mergedBeforeAcknowledgement: record.state === 'merged' ? record.closedWithoutAcknowledgement ?? [] : [],
     },
     apiName: record.apiName || 'API',
     updatedAt: record.updatedAt,
     team,
-    canAcknowledge: team !== null && team.status === 'waiting' && team.owner === accountId,
+    // A declined PR ships nothing, so there is nothing to acknowledge. After a merge the
+    // owner can still acknowledge, to record that the team has handled the change.
+    canAcknowledge: team !== null && team.status === 'waiting' && team.owner === accountId && record.state !== 'declined',
     teams: consumerId === null ? record.teams.filter((t) => t.active).map(toTeamView) : [],
     verdictMessage: consumerId === null ? verdict.message : '',
     passing: verdict.verdict === 'passed',

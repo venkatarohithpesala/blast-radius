@@ -75,6 +75,43 @@ const MAX_OPERATIONS = 200;
  * @param {number} [options.timeoutMs]
  */
 export function createJiraClient({ url, secret, fetch, now = Date.now, timeoutMs = DEFAULT_TIMEOUT_MS }) {
+  /**
+   * POST a signed JSON message to the Jira app; resolve with the reply text.
+   * @param {Record<string, unknown>} payload  Must be JSON-serialisable.
+   * @returns {Promise<string>}
+   */
+  async function send(payload) {
+    const body = JSON.stringify(payload);
+    const timestamp = Math.floor(now() / 1000).toString();
+
+    let response;
+    try {
+      response = await withTimeout(
+        fetch(url, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-blast-timestamp': timestamp,
+            'x-blast-signature': signRequest(body, timestamp, secret),
+          },
+          body,
+        }),
+        timeoutMs,
+      );
+    } catch (error) {
+      if (error instanceof JiraClientError) throw error;
+      // Only the error's type name: network error texts can contain the
+      // web trigger URL, which is a secret and must never reach the logs.
+      throw new JiraClientError('unreachable', `Could not reach the Jira app (${errorName(error)})`);
+    }
+
+    const text = await response.text();
+    if (!response.ok) {
+      throw new JiraClientError('http_error', `The Jira app replied ${response.status}`, response.status);
+    }
+    return text;
+  }
+
   return {
     /**
      * Send the PR's breaking changes; resolve with Jira's verdict.
@@ -82,35 +119,28 @@ export function createJiraClient({ url, secret, fetch, now = Date.now, timeoutMs
      * @returns {Promise<JiraVerdict>}
      */
     async reportBreakingChanges(payload) {
-      const body = JSON.stringify(payload);
-      const timestamp = Math.floor(now() / 1000).toString();
+      return parseVerdict(await send(payload));
+    },
 
-      let response;
+    /**
+     * Tell Jira a pull request was merged or declined.
+     * Resolves with whether Blast Radius tracks this PR (false: it never had
+     * breaking changes in a registered contract, so there was nothing to record).
+     * @param {Record<string, unknown>} payload  See src/pull-request-closed.js.
+     * @returns {Promise<{ tracked: boolean }>}
+     */
+    async reportPullRequestClosed(payload) {
+      const text = await send(payload);
+      let data;
       try {
-        response = await withTimeout(
-          fetch(url, {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'x-blast-timestamp': timestamp,
-              'x-blast-signature': signRequest(body, timestamp, secret),
-            },
-            body,
-          }),
-          timeoutMs,
-        );
-      } catch (error) {
-        if (error instanceof JiraClientError) throw error;
-        // Only the error's type name: network error texts can contain the
-        // web trigger URL, which is a secret and must never reach the logs.
-        throw new JiraClientError('unreachable', `Could not reach the Jira app (${errorName(error)})`);
+        data = JSON.parse(text);
+      } catch {
+        throw new JiraClientError('bad_reply', 'The Jira app replied with invalid JSON');
       }
-
-      const text = await response.text();
-      if (!response.ok) {
-        throw new JiraClientError('http_error', `The Jira app replied ${response.status}`, response.status);
+      if (data === null || typeof data !== 'object' || data.ok !== true) {
+        throw new JiraClientError('bad_reply', 'The Jira app replied with an unexpected format');
       }
-      return parseVerdict(text);
+      return { tracked: data.tracked === true };
     },
   };
 }

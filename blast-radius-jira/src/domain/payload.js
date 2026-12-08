@@ -127,6 +127,58 @@ export function validatePayload(input) {
 }
 
 // ---------------------------------------------------------------------------
+// "Pull request closed" messages
+
+/** The message type the Bitbucket app sends when a pull request is merged or declined. */
+export const CLOSED_TYPE = 'pull_request_closed';
+
+/**
+ * @typedef {Object} ClosedPayload
+ * @property {string} workspace
+ * @property {string} repository      Repository UUID.
+ * @property {number} pullRequestId
+ * @property {'merged' | 'declined'} state
+ * @property {Date} closedAt          When Bitbucket says it happened.
+ */
+
+/**
+ * Validate a "pull request closed" message:
+ *   { schemaVersion: 1, type: "pull_request_closed", workspace: "{uuid}",
+ *     repository: "{uuid}", pullRequestId: 3, state: "merged" | "declined",
+ *     closedAt: "2026-12-09T10:00:00Z" }
+ * Messages without `type` are PR checks (validatePayload).
+ *
+ * @param {unknown} input
+ * @returns {{ payload: ClosedPayload, errors: [] } | { payload: null, errors: string[] }}
+ */
+export function validateClosedPayload(input) {
+  /** @type {string[]} */
+  const errors = [];
+  if (!isObject(input)) return { payload: null, errors: ['body must be a JSON object'] };
+  if (input.schemaVersion !== SCHEMA_VERSION) errors.push(`schemaVersion must be ${SCHEMA_VERSION}`);
+  if (input.type !== CLOSED_TYPE) errors.push(`type must be ${CLOSED_TYPE}`);
+  const workspace = match(input.workspace, BRACED_UUID, 'workspace', errors);
+  const repository = match(input.repository, BRACED_UUID, 'repository', errors);
+  const pullRequestId = input.pullRequestId;
+  if (!Number.isSafeInteger(pullRequestId) || pullRequestId <= 0) errors.push('pullRequestId must be a positive integer');
+  if (input.state !== 'merged' && input.state !== 'declined') errors.push('state must be "merged" or "declined"');
+  const closedAt = typeof input.closedAt === 'string' && input.closedAt.length <= 40 ? new Date(input.closedAt) : null;
+  if (!closedAt || Number.isNaN(closedAt.getTime())) errors.push('closedAt must be an ISO date');
+
+  if (errors.length > 0) return { payload: null, errors };
+  return {
+    payload: {
+      workspace: /** @type {string} */ (workspace),
+      repository: /** @type {string} */ (repository),
+      pullRequestId,
+      state: input.state,
+      closedAt: /** @type {Date} */ (closedAt),
+    },
+    errors: [],
+  };
+}
+
+// ---------------------------------------------------------------------------
 
 /**
  * @param {unknown} value

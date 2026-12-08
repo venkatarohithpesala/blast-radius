@@ -10,6 +10,10 @@
  *   5. create missing Jira work items, save their keys (work-items/sync-work-items.js)
  *   6. reply { verdict, message, affectedTeams }     (domain/verdict.js)
  *
+ * The same web trigger also receives "pull request closed" messages (type
+ * "pull_request_closed"), sent when a PR is merged or declined: the record is
+ * marked closed, and comments tell the affected teams what that means for them.
+ *
  * Step 5 never decides the verdict: if Jira is down, the work items are created
  * on a later check and the PR stays blocked until teams acknowledge.
  *
@@ -20,9 +24,10 @@
  * it failed (it then fails the merge check closed). Details go to the logs.
  */
 import { getHeader, verifySignature } from './signature.js';
-import { validatePayload } from '../domain/payload.js';
+import { validatePayload, validateClosedPayload, CLOSED_TYPE } from '../domain/payload.js';
 import { findAffectedTeams } from '../domain/impact.js';
-import { reconcileRecord, applyIssueKeys } from '../domain/pr-record.js';
+import { reconcileRecord, applyIssueKeys, markClosed } from '../domain/pr-record.js';
+import { mergedEarlyComment, declinedComment, providerClosedComment } from '../work-items/content.js';
 import { buildVerdict } from '../domain/verdict.js';
 import { needsWorkItems } from '../work-items/sync-work-items.js';
 
@@ -49,9 +54,11 @@ import { needsWorkItems } from '../work-items/sync-work-items.js';
  * @param {() => Date} deps.now
  * @param {Logger} deps.logger
  * @param {WorkItemSync | null} [deps.syncWorkItems]  Creates Jira work items; null = don't.
+ * @param {{ addComment(issueId: string, body: object): Promise<void> } | null} [deps.jira]
+ *        Posts the "merged / declined" comments; null = don't.
  * @returns {(event: any) => Promise<WebTriggerResponse>}
  */
-export function createIngestHandler({ secret, stores, now, logger, syncWorkItems = null }) {
+export function createIngestHandler({ secret, stores, now, logger, syncWorkItems = null, jira = null }) {
   return async function handleIngest(event) {
     if (!secret) {
       logger.error('ingest.not_configured');
@@ -78,6 +85,8 @@ export function createIngestHandler({ secret, stores, now, logger, syncWorkItems
       logger.warn('ingest.invalid_json');
       return reply(400, { error: 'invalid_json' });
     }
+
+    if (json?.type === CLOSED_TYPE) return handleClosed(json);
 
     const { payload, errors } = validatePayload(json);
     if (!payload) {
@@ -114,6 +123,83 @@ export function createIngestHandler({ secret, stores, now, logger, syncWorkItems
       return reply(500, { error: 'internal_error' });
     }
   };
+
+  /**
+   * A pull request was merged or declined. Never changes a verdict (Bitbucket
+   * no longer asks for one); it updates the record and informs the teams.
+   * Receiving the same event twice changes nothing and posts nothing.
+   * @param {unknown} json
+   * @returns {Promise<WebTriggerResponse>}
+   */
+  async function handleClosed(json) {
+    const { payload, errors } = validateClosedPayload(json);
+    if (!payload) {
+      logger.warn('closed.invalid_payload', { errors: errors.slice(0, 10) });
+      return reply(400, { error: 'invalid_payload' });
+    }
+    const ids = { pullRequestId: payload.pullRequestId, state: payload.state };
+    try {
+      const existing = await stores.getRecord(payload.repository, payload.pullRequestId);
+      if (!existing) {
+        // A PR without breaking changes in a registered contract: nothing to record.
+        logger.info('closed.not_tracked', ids);
+        return reply(200, { ok: true, tracked: false });
+      }
+      const { record, changed, unacknowledged } = markClosed(existing, payload.state, payload.closedAt, now());
+      if (!changed) {
+        logger.info('closed.already_recorded', { ...ids, repositoryName: existing.repositoryName });
+        return reply(200, { ok: true, tracked: true });
+      }
+      await stores.saveRecord(record);
+      logger.info('closed.recorded', {
+        ...ids,
+        repositoryName: record.repositoryName,
+        mergedBeforeAcknowledgement: record.closedWithoutAcknowledgement ?? [],
+      });
+      await postClosedComments(record, unacknowledged);
+      return reply(200, { ok: true, tracked: true });
+    } catch (error) {
+      logger.error('closed.failed', {
+        ...ids,
+        errorName: error instanceof Error ? error.name : typeof error,
+        errorMessage: error instanceof Error ? error.message : String(error),
+      });
+      return reply(500, { error: 'internal_error' });
+    }
+  }
+
+  /**
+   * Best effort: the record is already saved, so a failed comment is only logged.
+   *   merged early → a warning on each team that had not acknowledged;
+   *   declined     → "nothing to migrate" on each affected team's work item;
+   *   always       → the outcome on the provider work item.
+   * @param {PrRecord} record
+   * @param {import('../domain/pr-record.js').TeamState[]} unacknowledged
+   */
+  async function postClosedComments(record, unacknowledged) {
+    if (!jira) return;
+    /** @type {Array<{ issueId: string | null | undefined, body: object }>} */
+    const comments = [];
+    if (record.state === 'merged') {
+      for (const team of unacknowledged) comments.push({ issueId: team.issueId, body: mergedEarlyComment(record, team) });
+    } else {
+      for (const team of record.teams.filter((t) => t.active)) comments.push({ issueId: team.issueId, body: declinedComment(record) });
+    }
+    comments.push({ issueId: record.providerIssueId, body: providerClosedComment(record) });
+
+    for (const { issueId, body } of comments) {
+      if (!issueId) continue;
+      try {
+        await jira.addComment(issueId, body);
+      } catch (error) {
+        logger.warn('closed.comment_failed', {
+          pullRequestId: record.pullRequestId,
+          issueId,
+          errorMessage: error instanceof Error ? error.message : String(error),
+        });
+      }
+    }
+  }
 
   /**
    * Create missing work items and save their keys. Never throws: on any

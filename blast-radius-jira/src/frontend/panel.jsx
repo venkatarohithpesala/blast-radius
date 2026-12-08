@@ -93,6 +93,7 @@ const App = () => {
   return (
     <Stack space="space.200">
       <PullRequestLine view={view} />
+      <ClosedNotice view={view} />
       {error && (
         <SectionMessage appearance="error">
           <Text>{error}</Text>
@@ -124,6 +125,42 @@ const PullRequestLine = ({ view }) => (
   </Stack>
 );
 
+/**
+ * Merged or declined: say what that means for the person looking.
+ * Nothing is shown while the pull request is open.
+ */
+const ClosedNotice = ({ view }) => {
+  const { state, closedAt, mergedBeforeAcknowledgement } = view.pullRequest;
+  if (state === 'declined') {
+    return (
+      <SectionMessage appearance="information" title={`Pull request declined${closedAt ? ` on ${formatTime(closedAt)}` : ''}`}>
+        <Text>These breaking changes will not ship. Nothing needs to be migrated for this pull request.</Text>
+      </SectionMessage>
+    );
+  }
+  if (state !== 'merged') return null;
+  const title = `Pull request merged${closedAt ? ` on ${formatTime(closedAt)}` : ''}`;
+  if (view.role === 'migration' && view.team?.status === 'waiting') {
+    return (
+      <SectionMessage appearance="error" title={title}>
+        <Text>
+          It was merged before {view.team.name} acknowledged, so these changes may already be live. Check your
+          integration now. You can still acknowledge below to record that the team has handled it.
+        </Text>
+      </SectionMessage>
+    );
+  }
+  return (
+    <SectionMessage appearance={mergedBeforeAcknowledgement.length > 0 ? 'warning' : 'success'} title={title}>
+      <Text>
+        {mergedBeforeAcknowledgement.length > 0
+          ? `Merged before ${mergedBeforeAcknowledgement.join(', ')} acknowledged. Their work items have a warning.`
+          : 'Every affected team had acknowledged.'}
+      </Text>
+    </SectionMessage>
+  );
+};
+
 const MigrationView = ({ view, busy, onAcknowledge, justAcknowledged }) => {
   const { team } = view;
   const lozenge = STATUS_LOZENGE[team.status];
@@ -151,8 +188,9 @@ const MigrationView = ({ view, busy, onAcknowledge, justAcknowledged }) => {
         <SectionMessage appearance="warning" title="Your acknowledgement is needed">
           <Stack space="space.100">
             <Text>
-              Acknowledge once {team.name} has reviewed these changes and planned the migration. The pull request stays
-              blocked until every affected team has acknowledged.
+              {view.pullRequest.state === 'merged'
+                ? `Acknowledge once ${team.name} has checked and updated its integration.`
+                : `Acknowledge once ${team.name} has reviewed these changes and planned the migration. The pull request stays blocked until every affected team has acknowledged.`}
             </Text>
             <Inline>
               <LoadingButton appearance="primary" isLoading={busy} onClick={onAcknowledge}>
@@ -163,7 +201,7 @@ const MigrationView = ({ view, busy, onAcknowledge, justAcknowledged }) => {
         </SectionMessage>
       )}
 
-      {team.status === 'waiting' && !view.canAcknowledge && (
+      {team.status === 'waiting' && !view.canAcknowledge && view.pullRequest.state !== 'declined' && (
         <SectionMessage appearance="information" title="Waiting for the team owner">
           <Inline space="space.050" alignBlock="center" shouldWrap>
             <Text>Only</Text>
@@ -196,9 +234,12 @@ const MigrationView = ({ view, busy, onAcknowledge, justAcknowledged }) => {
 
 const ProviderView = ({ view }) => (
   <Stack space="space.200">
-    <SectionMessage appearance={view.passing ? 'success' : 'warning'} title={view.passing ? 'Ready to merge' : 'Blocked'}>
-      <Text>{view.verdictMessage}</Text>
-    </SectionMessage>
+    {/* Once merged or declined, ClosedNotice above says what happened instead. */}
+    {view.pullRequest.state === 'open' && (
+      <SectionMessage appearance={view.passing ? 'success' : 'warning'} title={view.passing ? 'Ready to merge' : 'Blocked'}>
+        <Text>{view.verdictMessage}</Text>
+      </SectionMessage>
+    )}
     {view.teams.length > 0 && (
       <DynamicTable
         caption="Affected teams"

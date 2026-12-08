@@ -20,7 +20,7 @@
  */
 import { operationKey, parseOperation, formatOperation } from '../domain/operations.js';
 import { findAffectedTeams } from '../domain/impact.js';
-import { isAcknowledged } from '../domain/pr-record.js';
+import { isAcknowledged, isOpen } from '../domain/pr-record.js';
 import { buildVerdict } from '../domain/verdict.js';
 import { parseContract, ContractParseError } from '../contract/parse-contract.js';
 import { findBreakingChanges } from '../contract/find-breaking-changes.js';
@@ -192,9 +192,9 @@ export function impactOfChange(registry, records, { operations, api }) {
   const affectedTeams = teamsUsing(registry, apis, patterns);
   const repositories = new Set(apis.map((a) => a.repository));
 
-  // Other pull requests Blast Radius has checked that already change these operations.
+  // Other open pull requests Blast Radius has checked that already change these operations.
   const openPullRequests = records
-    .filter((record) => repositories.has(record.repositoryName))
+    .filter((record) => isOpen(record) && repositories.has(record.repositoryName))
     .map((record) => {
       const touched = uniqueStrings(
         record.teams.flatMap((team) => team.changes).filter((change) => patterns.some((p) => matchesPattern(p, change))).map(formatOperation),
@@ -322,8 +322,9 @@ export function draftMigrationNote(registry, records, { team, pullRequestId }) {
   if (!consumer) return { error: noSuchTeam(registry, team) };
   const prId = toPullRequestId(pullRequestId);
 
+  // Without a PR number, only open pull requests: a merged or declined one needs no note.
   const match = records
-    .filter((record) => prId === null || record.pullRequestId === prId)
+    .filter((record) => (prId === null ? isOpen(record) : record.pullRequestId === prId))
     .map((record) => ({ record, state: record.teams.find((t) => t.consumerId === consumer.id && t.active) }))
     .find((entry) => entry.state);
   if (!match || !match.state) {
@@ -400,7 +401,7 @@ export function pendingAcknowledgements(registry, records, { team, accountId }) 
   const items = records
     .flatMap((record) =>
       record.teams
-        .filter((state) => ids.has(state.consumerId) && state.active && !isAcknowledged(state))
+        .filter((state) => isOpen(record) && ids.has(state.consumerId) && state.active && !isAcknowledged(state))
         .map((state) => ({
           team: state.team,
           workItem: state.issueKey,
@@ -485,8 +486,9 @@ export function acknowledgementAnswer(record, consumerId, key, acknowledgedNow) 
   const first = acknowledgedNow
     ? `Done: ${name} acknowledged the ${record.apiName || 'API'} changes in ${pr} (${key}).`
     : `${name} had already acknowledged these changes${state?.acknowledgement ? ` on ${state.acknowledgement.at.slice(0, 10)}` : ''}, so nothing was changed.`;
-  const next =
-    waiting.length > 0
+  const next = !isOpen(record)
+    ? `The pull request was already ${record.state}, so this only records that ${name} has seen the changes.`
+    : waiting.length > 0
       ? `Still waiting for ${waiting.map((team) => (team.workItem ? `${team.team} (${team.workItem})` : team.team)).join(', ')}.`
       : 'Every affected team has acknowledged, so the Blast Radius check on the pull request passes on its next run (a push, or Rerun in Bitbucket).';
 
@@ -557,6 +559,7 @@ function pullRequestFacts(record) {
     repository: record.repositoryName,
     url: pullRequestUrl(record),
     checkResult: buildVerdict(record).verdict,
+    state: record.state ?? 'open',
     lastChecked: record.updatedAt,
   };
 }
