@@ -28,6 +28,8 @@ import { recordKey } from '../domain/pr-record.js';
 export const REGISTRY_KEY = 'registry';
 /** All PR record keys start with this (see recordKey). */
 const RECORD_PREFIX = 'pr:';
+/** All reminder count keys start with this (see reminderKey). */
+const REMINDER_PREFIX = 'reminder:';
 /** Forge KVS returns at most 100 entries per query page. */
 const PAGE_SIZE = 100;
 /** Upper bound on records read by listRecords, to keep tool calls fast. */
@@ -189,6 +191,29 @@ export function createStores(kv) {
     async saveReminder(repositoryUuid, pullRequestId, consumerId, state) {
       await kv.set(reminderKey(repositoryUuid, pullRequestId, consumerId), state);
     },
+
+    /**
+     * Every stored reminder count, by storage key (for the dashboard).
+     * Reads at most `max` entries; damaged entries are skipped.
+     * @param {number} [max]
+     * @returns {Promise<Map<string, ReminderState>>}
+     */
+    async listReminders(max = MAX_LISTED_RECORDS) {
+      /** @type {Map<string, ReminderState>} */
+      const reminders = new Map();
+      /** @type {string | undefined} */
+      let cursor;
+      do {
+        let query = kv.query().where('key', WhereConditions.beginsWith(REMINDER_PREFIX)).limit(PAGE_SIZE);
+        if (cursor) query = query.cursor(cursor);
+        const page = await query.getMany();
+        for (const { key, value } of page.results) {
+          if (looksLikeReminder(value)) reminders.set(key, value);
+        }
+        cursor = page.nextCursor;
+      } while (cursor && reminders.size < max);
+      return reminders;
+    },
   };
 }
 
@@ -205,7 +230,7 @@ export function createStores(kv) {
  * @param {string} consumerId  A registry id: lower-case letters, digits and "-".
  */
 export function reminderKey(repositoryUuid, pullRequestId, consumerId) {
-  return `reminder:${repositoryUuid.replace(/[{}]/g, '')}:${pullRequestId}:${consumerId}`;
+  return `${REMINDER_PREFIX}${repositoryUuid.replace(/[{}]/g, '')}:${pullRequestId}:${consumerId}`;
 }
 
 /**

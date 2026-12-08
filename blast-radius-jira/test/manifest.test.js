@@ -70,3 +70,13 @@ test('the daily reminders trigger points to an exported handler', async () => {
   const reminders = await import('../src/reminders.js');
   assert.equal(typeof reminders.run, 'function');
 });
+
+test('the dashboard page, its resolver and its code are wired together', async () => {
+  const [page] = modules['jira:globalPage'];
+  const { DASHBOARD_MODULE_KEY } = await import('../src/dashboard/dashboard-actions.js');
+  assert.equal(page.key, DASHBOARD_MODULE_KEY, 'the resolver refuses calls from any other module key');
+  assert.match(read('src/dashboard.js'), /export const handler = resolver\.getDefinitions\(\)/);
+  assert.equal(modules.function.find((f) => f.key === page.resolver.function)?.handler, 'dashboard.handler');
+  const resource = manifest.resources.find((r) => r.key === page.resource);
+  assert.ok(resource && existsSync(new URL(`../${resource.path}`, import.meta.url)));
+});

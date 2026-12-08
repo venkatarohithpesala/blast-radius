@@ -25,6 +25,15 @@ modules:
         function: admin-resolver
       render: native
       title: Blast Radius
+  # The dashboard: Jira → Apps → Blast Radius. Read-only (src/dashboard.js):
+  # blocked pull requests, who is waiting, the dependency map, recent activity.
+  jira:globalPage:
+    - key: blast-radius-dashboard
+      resource: dashboard
+      resolver:
+        function: dashboard-resolver
+      render: native
+      title: Blast Radius
   # ── Rovo + MCP ─────────────────────────────────────────────────────────
   # Five read-only actions (src/rovo.js → src/rovo/actions.js). The same
   # actions power the Rovo agent below AND the MCP server (rovo:mcp), so
@@ -197,6 +206,8 @@ modules:
       handler: panel.handler
     - key: panel-status
       handler: panel.status
+    - key: dashboard-resolver
+      handler: dashboard.handler
     - key: rovo-who-consumes
       handler: rovo.whoConsumes
     - key: rovo-impact
@@ -216,6 +227,8 @@ resources:
     path: src/frontend/admin.jsx
   - key: panel
     path: src/frontend/panel.jsx
+  - key: dashboard
+    path: src/frontend/dashboard.jsx
   # The Rovo agent's instructions (rovo:agent → prompt).
   - key: agent-prompts
     path: prompts
