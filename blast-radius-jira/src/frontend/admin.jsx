@@ -59,6 +59,7 @@ const App = () => {
   const [yaml, setYaml] = useState(''); // the text in the editor
   const [checkedYaml, setCheckedYaml] = useState(null); // text that last passed Check
   const [result, setResult] = useState(null); // { appearance, title, errors? }
+  const [tab, setTab] = useState(0);
   const [busy, setBusy] = useState(null); // 'check' | 'save' | null
   const [pickedUser, setPickedUser] = useState(null);
 
@@ -137,7 +138,7 @@ const App = () => {
         an operation, the teams listed here get a migration work item and must acknowledge before the PR passes.
       </Text>
 
-      <Tabs id="blast-radius-admin-tabs">
+      <Tabs id="blast-radius-admin-tabs" selected={tab} onChange={(index) => setTab(index)}>
         <TabList>
           <Tab>Try it</Tab>
           <Tab>Bitbucket connection</Tab>
@@ -161,7 +162,8 @@ const App = () => {
 
         <TabPanel>
           <Box paddingBlock="space.200">
-            <RegistryView summary={summary} />
+            {/* The Import / export tab (index 3) is where the registry is edited. */}
+            <RegistryView summary={summary} onEdit={() => setTab(3)} />
           </Box>
         </TabPanel>
 
@@ -968,18 +970,28 @@ function timeAgo(iso) {
 }
 
 /** Tables of the saved registry, or an empty state. */
-const RegistryView = ({ summary }) => {
+const RegistryView = ({ summary, onEdit }) => {
+  const editButton = (
+    <Button appearance="primary" onClick={onEdit}>
+      Edit registry
+    </Button>
+  );
   if (!summary || (summary.apis.length === 0 && summary.consumers.length === 0)) {
     return (
       <EmptyState
         header="No registry yet"
-        description="Open the Import / export tab, paste your registry YAML, then Check and Save."
+        description="Add your APIs and the teams that use them as YAML, then Check and Save."
+        primaryAction={editButton}
       />
     );
   }
 
   return (
     <Stack space="space.400">
+      <Inline spread="space-between" alignBlock="center" space="space.200">
+        <Text>This is the saved registry. Edit it as YAML on the Import / export tab.</Text>
+        {editButton}
+      </Inline>
       {/* Each table's caption is shown as its title (and read out by screen readers), so no extra heading. */}
       <DynamicTable
         caption="APIs Blast Radius watches"

@@ -215,6 +215,7 @@ const MigrationView = ({ view, busy, onAcknowledge, justAcknowledged }) => {
             <User accountId={team.owner} />
             <Text>can acknowledge for {team.name}.</Text>
           </Inline>
+          <Text>If no name shows, or it is the wrong person, ask a Jira admin to fix the owner in the Blast Radius registry.</Text>
         </SectionMessage>
       )}
 

@@ -30,6 +30,7 @@
 import { getHeader, verifySignature } from './signature.js';
 import { validatePayload, validateClosedPayload, CLOSED_TYPE } from '../domain/payload.js';
 import { createCheckProcessor } from '../checks/check-processor.js';
+import { SAMPLE_API_ID } from '../demo/sample-data.js';
 
 /** Message type sent by the Bitbucket settings page (Bitbucket: jira-client.js). */
 export const CONNECTION_TEST_TYPE = 'connection_test';
@@ -154,7 +155,11 @@ export function createIngestHandler({ secret: fixedSecret, getSecret, connection
     }
     try {
       const registry = await stores.getRegistry();
-      const apis = registry.apis.slice(0, MAX_APIS_IN_TEST_REPLY).map((api) => ({ name: api.name, repository: api.repository }));
+      // The Try it sample is not a Bitbucket repository, so Bitbucket is not told about it.
+      const apis = registry.apis
+        .filter((api) => api.id !== SAMPLE_API_ID)
+        .slice(0, MAX_APIS_IN_TEST_REPLY)
+        .map((api) => ({ name: api.name, repository: api.repository }));
       logger.info('connection_test.ok', { apis: apis.length });
       return reply(200, { ok: true, apis });
     } catch (error) {

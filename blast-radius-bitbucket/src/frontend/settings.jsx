@@ -193,7 +193,8 @@ const App = () => {
         <SectionMessage appearance={result.appearance} title={result.title}>
           {result.appearance === 'success' && (
             <Text>
-              Next, turn on the check: <Strong>Workspace settings → Custom merge checks</Strong> → Blast Radius.
+              Next, turn on the check in each repository: <Strong>Repository settings → Custom merge checks → Add check</Strong>{' '}
+              → Blast Radius. On Bitbucket Premium you can add it for the whole workspace instead, and make it Required.
             </Text>
           )}
         </SectionMessage>

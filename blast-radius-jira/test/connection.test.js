@@ -12,6 +12,7 @@ import { createStores, REGISTRY_KEY } from '../src/storage/stores.js';
 import { sign } from '../src/webtrigger/signature.js';
 import { createMemoryKv } from './helpers/memory-kv.js';
 import { demoRegistry, demoPayload } from './helpers/demo.js';
+import { withSample } from '../src/demo/sample-data.js';
 
 const NOW = new Date('2026-12-09T10:00:00Z');
 const NOW_SECONDS = String(Math.floor(NOW.getTime() / 1000));
@@ -160,6 +161,17 @@ describe('the web trigger with a connection', () => {
     assert.equal(response.statusCode, 200);
     assert.deepEqual(JSON.parse(response.body), { ok: true, apis: [{ name: 'Payments API', repository: 'vr-codegeist/payments-api' }] });
     assert.equal((await connection.status()).lastMessage?.type, 'connection_test');
+  });
+
+  test('the Try it sample API is not listed: it is not a Bitbucket repository', async () => {
+    const { registry } = withSample(demoRegistry(), 'CHK', '712020:owner');
+    assert.ok(registry.apis.some((api) => api.id === 'sample-payments-api'), 'the sample is in the registry');
+    const { connection, kv } = setup({ kv: createMemoryKv({ [REGISTRY_KEY]: registry }) });
+    const { code } = await connection.createCode('admin-1');
+    const { handler } = handlerFor(connection, kv);
+
+    const response = await handler(signed({ schemaVersion: 1, type: CONNECTION_TEST_TYPE }, decode(code).secret));
+    assert.deepEqual(JSON.parse(response.body).apis, [{ name: 'Payments API', repository: 'vr-codegeist/payments-api' }]);
   });
 
   test('after a new code, messages signed with the old secret are refused', async () => {

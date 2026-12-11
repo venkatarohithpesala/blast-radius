@@ -1,0 +1,31 @@
+# Blast Radius registry for the judge test.
+# Replace the placeholders (Check refuses the file until you do), then paste into Jira settings → Apps → Blast Radius → Import / export.
+#   <workspace>        your Bitbucket workspace id (from bitbucket.org/<workspace>)
+#   KAN                the key of a Jira space on your site (shown in brackets in the Try it space list)
+#   <your account ID>  your Jira account ID (2 places) (Blast Radius → Find account IDs tab)
+apis:
+  - id: payments-api
+    name: Payments API
+    repository: <workspace>/payments-api
+    contractFile: openapi.yaml
+    providerProject: KAN
+consumers:
+  - id: checkout
+    team: Checkout
+    project: KAN
+    owner: <your account ID>
+    uses:
+      - api: payments-api
+        operations:
+          - POST /payments
+          - GET /payments/{paymentId}
+          - POST /refunds
+  - id: ledger
+    team: Ledger
+    project: KAN
+    owner: <your account ID>
+    uses:
+      - api: payments-api
+        operations:
+          - GET /payments/{paymentId}
+          - GET /refunds/{refundId}
