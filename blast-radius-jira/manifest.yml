@@ -17,6 +17,17 @@ modules:
         entityPropertyExists:
           entity: issue
           propertyKey: blast-radius
+  # Makes the "ref" field of the hidden "blast-radius" issue property searchable
+  # (JQL: issue.property[blast-radius].ref = "..."). Blast Radius finds its own
+  # work items by it, so a retried check never creates a duplicate, without a
+  # visible technical label (src/work-items/content.js → workItemRef).
+  jira:entityProperty:
+    - key: blast-radius-work-item-ref
+      entityType: issue
+      propertyKey: blast-radius
+      values:
+        - path: ref
+          type: string
   # Jira settings → Apps → Blast Radius. Only Jira administrators can open it.
   jira:adminPage:
     - key: blast-radius-admin

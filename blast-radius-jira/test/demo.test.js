@@ -305,6 +305,31 @@ describe('demo actions', () => {
     });
   });
 
+  test('after a reset, sample PR numbers keep counting, so old work items are never reused', async () => {
+    const { demo, jiraSite } = setUpDemo();
+    await demo.setUp(SPACE, ADMIN);
+    const first = await demo.openPullRequest(edited('remove-get-refund'), 'Retire get refund');
+    await demo.reset(ADMIN);
+    await demo.setUp(SPACE, ADMIN);
+    const second = await demo.openPullRequest(edited('require-customer-id'), 'Require customerId');
+    assert.equal(first.pullRequest.id, 1);
+    assert.equal(second.pullRequest.id, 2, 'number 1 is not reused');
+    assert.notEqual(second.pullRequest.providerWorkItem, first.pullRequest.providerWorkItem, 'a fresh API change work item');
+    assert.equal(jiraSite.issues.get(second.pullRequest.providerWorkItem).summary.includes('Require customerId'), true);
+  });
+
+  test('a reset keeps the numbering even for sample PRs made before the counter existed', async () => {
+    const { demo, stores, kv } = setUpDemo();
+    await demo.setUp(SPACE, ADMIN);
+    await demo.openPullRequest(edited('remove-get-refund'), 'Old sample PR');
+    kv.data.delete('sample:last-pull-request'); // as on a site upgraded from the first version
+    await demo.reset(ADMIN);
+    await demo.setUp(SPACE, ADMIN);
+    const next = await demo.openPullRequest(edited('require-customer-id'), 'New sample PR');
+    assert.equal(next.pullRequest.id, 2);
+    assert.equal(await stores.getLastSamplePullRequest(), 2);
+  });
+
   test('reset with nothing to reset is harmless', async () => {
     const real = demoRegistry();
     const { demo, stores } = setUpDemo({ registry: real });

@@ -13,6 +13,9 @@
  *                                 from the PR record, so the daily reminder job
  *                                 never rewrites a record (and can never undo an
  *                                 acknowledgement saved at the same moment).
+ *   sample:last-pull-request    → the highest sample PR number ever used by the
+ *                                 admin page's "Try it" tab. Kept on reset, so a
+ *                                 number is never reused (see demo/demo-actions.js).
  *
  * The real Forge client (`kvs` from @forge/kvs) is passed in, so this file is
  * unit tested with an in-memory fake. Forge storage requires the `storage:app`
@@ -26,6 +29,8 @@ import { validateRegistry, emptyRegistry } from '../domain/registry.js';
 import { recordKey } from '../domain/pr-record.js';
 
 export const REGISTRY_KEY = 'registry';
+/** See the key list above. */
+const LAST_SAMPLE_PR_KEY = 'sample:last-pull-request';
 /** All PR record keys start with this (see recordKey). */
 const RECORD_PREFIX = 'pr:';
 /** All reminder count keys start with this (see reminderKey). */
@@ -122,6 +127,20 @@ export function createStores(kv) {
     async saveRecord(record) {
       assertSize(record, `The record for PR #${record.pullRequestId}`);
       await kv.set(recordKey(record.repository, record.pullRequestId), record);
+    },
+
+    /**
+     * The highest sample pull request number ever used (0 if none).
+     * @returns {Promise<number>}
+     */
+    async getLastSamplePullRequest() {
+      const stored = await kv.get(LAST_SAMPLE_PR_KEY);
+      return Number.isSafeInteger(stored) && /** @type {number} */ (stored) > 0 ? /** @type {number} */ (stored) : 0;
+    },
+
+    /** @param {number} pullRequestId */
+    async saveLastSamplePullRequest(pullRequestId) {
+      await kv.set(LAST_SAMPLE_PR_KEY, pullRequestId);
     },
 
     /**

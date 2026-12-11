@@ -30,15 +30,19 @@ const MAX_LIST_ITEMS = 30;
 /** @typedef {import('../domain/payload.js').IncomingBreakingChange} IncomingBreakingChange */
 
 /**
- * A label unique to one work item of one PR, e.g. "blast-radius-3f9a0c1d2e4b".
- * Before creating a work item we search for this label, so a check that is
- * retried (or runs twice at once) finds the existing item instead of making
- * a duplicate.
+ * An id unique to one work item of one PR, e.g. "blast-radius-3f9a0c1d2e4b".
+ * Before creating a work item we search for it, so a check that is retried
+ * (or runs twice at once) finds the existing item instead of making a duplicate.
+ *
+ * Where it is kept: in the work item's hidden "blast-radius" issue property
+ * (field `ref`), which manifest.yml indexes for search (jira:entityProperty),
+ * so people don't see it. Work items created before 11 Dec 2026 carry it as a
+ * visible label instead; the search looks in both places.
  *
  * @param {PrRecord} record
  * @param {string | null} consumerId  null for the provider work item.
  */
-export function workItemLabel(record, consumerId) {
+export function workItemRef(record, consumerId) {
   const identity = `${record.repository}|${record.pullRequestId}|${consumerId ?? '(provider)'}`;
   return `${APP_LABEL}-${crypto.createHash('sha256').update(identity).digest('hex').slice(0, 12)}`;
 }

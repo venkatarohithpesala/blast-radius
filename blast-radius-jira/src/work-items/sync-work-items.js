@@ -22,8 +22,9 @@
  *     people; the merge check decision depends only on acknowledgements, so a
  *     Jira outage can never make a breaking PR pass.
  *
- * No duplicates: each work item carries a label unique to (PR, team). Before
- * creating, we search for that label, which covers retries and checks whose
+ * No duplicates: each work item carries an id unique to (PR, team), in its
+ * hidden tag (content.js → workItemRef). Before creating, we search for that
+ * id, which covers retries and checks whose
  * record save failed after the work item was created.
  *
  * It returns the keys and ids it found or created; the caller saves them.
@@ -31,7 +32,7 @@
 import { findIssueKey } from '../domain/jira-keys.js';
 import {
   APP_LABEL,
-  workItemLabel,
+  workItemRef,
   providerSummary,
   providerDescription,
   migrationSummary,
@@ -137,28 +138,38 @@ export function createWorkItemSync({ jira, logger, clock = Date.now, budgetMs = 
      * @param {IssueRef} ref
      */
     async function tagAndAssign(consumerId, ref) {
-      const role = consumerId === null ? 'provider' : 'migration';
       const tagged = await attempt('tag', { issueKey: ref.key }, () =>
-        jira.setIssueProperty(ref.id, ISSUE_PROPERTY, { version: 1, role }).then(() => true),
+        jira.setIssueProperty(ref.id, ISSUE_PROPERTY, tagFor(consumerId)).then(() => true),
       );
       assigned.push({ consumerId, issueKey: ref.key, issueId: tagged ? ref.id : null });
     }
 
     /**
-     * Find a work item we created earlier (by label), or create it.
+     * The hidden tag on a work item: shows the panel (manifest display
+     * condition) and holds the id used to find it again (searchable).
+     * @param {string | null} consumerId
+     */
+    function tagFor(consumerId) {
+      return { version: 1, role: consumerId === null ? 'provider' : 'migration', ref: workItemRef(record, consumerId) };
+    }
+
+    /**
+     * Find a work item we created earlier (by its id), or create it.
      * @param {string | null} consumerId
      * @param {string} projectKey
      * @param {() => { summary: string, description: object, assigneeAccountId?: string }} content
      * @returns {Promise<IssueRef>}
      */
     async function findOrCreate(consumerId, projectKey, content) {
-      const label = workItemLabel(record, consumerId);
-      const found = await jira.findIssueByLabel(label);
+      const found = await jira.findWorkItemByRef(ISSUE_PROPERTY, workItemRef(record, consumerId));
       if (found) return found;
       return jira.createIssue({
         projectKey,
         issueTypeId: await issueTypeFor(projectKey),
-        labels: [APP_LABEL, label],
+        // Only the readable label; the id lives in the hidden tag, set in the
+        // same request so the work item can always be found again.
+        labels: [APP_LABEL],
+        properties: [{ key: ISSUE_PROPERTY, value: tagFor(consumerId) }],
         ...content(),
       });
     }
@@ -185,7 +196,7 @@ export function createWorkItemSync({ jira, logger, clock = Date.now, budgetMs = 
           if (existing) return existing;
           logger.warn('workitems.named_issue_missing', { ...ids, issueKey: named });
         }
-        // b) One we created earlier (found by its label), or c) a new one.
+        // b) One we created earlier (found by its id), or c) a new one.
         return findOrCreate(null, providerProject, () => ({
           summary: providerSummary(record),
           description: providerDescription(record),

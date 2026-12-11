@@ -23,9 +23,10 @@ const ISSUE_TYPES = [
  * @param {string[] | null} [options.assignable]  Account IDs that can be assigned (null = anyone).
  * @param {(call: { method: string, path: string, body: any }) => number | null} [options.fail]
  *        Return an HTTP status to make that call fail.
- * @param {Array<{ key: string, project: string, labels?: string[] }>} [options.existing]  Work items that already exist.
+ * @param {Array<{ key: string, project: string, labels?: string[], properties?: object }>} [options.existing]  Work items that already exist.
+ * @param {boolean} [options.propertySearch]  false = JQL on issue properties fails with 400 (index not ready).
  */
-export function createFakeJira({ projects = ['PAY', 'CHK', 'LED'], assignable = null, fail = () => null, existing = [] } = {}) {
+export function createFakeJira({ projects = ['PAY', 'CHK', 'LED'], assignable = null, fail = () => null, existing = [], propertySearch = true } = {}) {
   /** Work items by key. @type {Map<string, any>} */
   const issues = new Map();
   const counters = new Map();
@@ -68,8 +69,17 @@ export function createFakeJira({ projects = ['PAY', 'CHK', 'LED'], assignable = 
     }
 
     if (init.method === 'POST' && path === '/rest/api/3/search/jql') {
-      const label = body.jql.match(/^labels = "([^"]+)"/)?.[1];
-      const found = [...issues.values()].filter((issue) => issue.labels.includes(label));
+      // The two searches Blast Radius makes:
+      //   issue.property[KEY].ref = "X" OR labels = "X" ORDER BY created ASC
+      //   labels = "X" ORDER BY created ASC
+      const byProperty = body.jql.match(/^issue\.property\[([a-z0-9-]+)\]\.ref = "([^"]+)" OR labels = "([^"]+)"/);
+      if (byProperty && !propertySearch) {
+        return reply(400, { errorMessages: [`Field 'issue.property[${byProperty[1]}].ref' does not exist.`], errors: {} });
+      }
+      const label = byProperty ? byProperty[3] : body.jql.match(/^labels = "([^"]+)"/)?.[1];
+      const found = [...issues.values()].filter(
+        (issue) => issue.labels.includes(label) || (byProperty && issue.properties[byProperty[1]]?.ref === byProperty[2]),
+      );
       return reply(200, { issues: found.slice(0, body.maxResults).map((issue) => ({ id: issue.id, key: issue.key })) });
     }
 
@@ -95,6 +105,8 @@ export function createFakeJira({ projects = ['PAY', 'CHK', 'LED'], assignable = 
         description: fields.description,
         labels: fields.labels ?? [],
         assignee: fields.assignee?.id ?? null,
+        // Properties sent with the create request, like Jira stores them.
+        properties: Object.fromEntries((body.properties ?? []).map((p) => [p.key, p.value])),
       });
       return reply(201, { id: issue.id, key: issue.key, self: `https://example.atlassian.net/rest/api/3/issue/${issue.id}` });
     }

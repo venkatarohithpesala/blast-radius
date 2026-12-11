@@ -8,7 +8,7 @@
  * unit tested with fake replies.
  *
  * Scopes needed (declared in manifest.yml):
- *   read:jira-work   → getIssue, findIssueByLabel, listProjects
+ *   read:jira-work   → getIssue, findWorkItemByRef, listProjects
  *   write:jira-work  → getIssueTypeId (create metadata), createIssue, linkIssues, setIssueProperty, addComment
  *
  * Every value put into a path is checked and URL-encoded here, which is why
@@ -19,8 +19,8 @@
 const ISSUE_KEY = /^[A-Z][A-Z0-9_]{0,9}-[1-9][0-9]{0,8}$/;
 /** Jira space (project) key, e.g. "PAY". */
 const PROJECT_KEY = /^[A-Z][A-Z0-9_]{0,9}$/;
-/** Our own labels only ever use these characters (safe inside JQL quotes). */
-const LABEL = /^[a-z0-9-]{1,64}$/;
+/** Our own work item ids (and old labels) only use these characters (safe inside JQL quotes). */
+const REF = /^[a-z0-9-]{1,64}$/;
 /** Jira work item id: digits only. Unlike the key, it never changes. */
 const ISSUE_ID = /^[1-9][0-9]{0,17}$/;
 /** Our own issue property keys. */
@@ -72,6 +72,9 @@ export class JiraApiError extends Error {
  * @property {object} description          Atlassian Document Format (ADF).
  * @property {string[]} labels
  * @property {string | null} [assigneeAccountId]
+ * @property {Array<{ key: string, value: object }>} [properties]
+ *           Issue properties set in the same request that creates the work item,
+ *           so a work item never exists without them.
  */
 
 /**
@@ -145,19 +148,33 @@ export function createJiraApi(request) {
     },
 
     /**
-     * The oldest work item carrying `label`, or null.
+     * The oldest work item Blast Radius made with this id, or null.
      * Used so a retried check never creates the same work item twice.
-     * @param {string} label
+     *
+     * The id is in the hidden issue property `propertyKey` (field `ref`,
+     * searchable because manifest.yml indexes it), or, on work items created
+     * before 11 Dec 2026, in a label. Both are searched. If Jira refuses the
+     * property search (400: its index isn't ready, for example right after an
+     * upgrade), the label search alone is used, so creating work items never
+     * stops working.
+     * @param {string} propertyKey
+     * @param {string} ref
      * @returns {Promise<IssueRef | null>}
      */
-    async findIssueByLabel(label) {
-      assertMatches(label, LABEL, 'label');
-      const result = await call('POST', '/rest/api/3/search/jql', {
-        jql: `labels = "${label}" ORDER BY created ASC`,
-        fields: ['summary'],
-        maxResults: 1,
-      });
-      return result?.issues?.[0] ? toIssueRef(result.issues[0]) : null;
+    async findWorkItemByRef(propertyKey, ref) {
+      assertMatches(propertyKey, PROPERTY_KEY, 'property key');
+      assertMatches(ref, REF, 'work item id');
+      /** @param {string} jql */
+      const search = async (jql) => {
+        const result = await call('POST', '/rest/api/3/search/jql', { jql, fields: ['summary'], maxResults: 1 });
+        return result?.issues?.[0] ? toIssueRef(result.issues[0]) : null;
+      };
+      try {
+        return await search(`issue.property[${propertyKey}].ref = "${ref}" OR labels = "${ref}" ORDER BY created ASC`);
+      } catch (error) {
+        if (!(error instanceof JiraApiError) || error.status !== 400) throw error;
+        return search(`labels = "${ref}" ORDER BY created ASC`);
+      }
     },
 
     /**
@@ -211,14 +228,19 @@ export function createJiraApi(request) {
         ...(withAssignee && issue.assigneeAccountId ? { assignee: { id: issue.assigneeAccountId } } : {}),
       });
 
+      const properties = issue.properties ?? [];
+      for (const property of properties) assertMatches(property.key, PROPERTY_KEY, 'property key');
+      /** @param {boolean} withAssignee */
+      const body = (withAssignee) => ({ fields: fields(withAssignee), ...(properties.length > 0 ? { properties } : {}) });
+
       let created;
       try {
-        created = await call('POST', '/rest/api/3/issue', { fields: fields(true) });
+        created = await call('POST', '/rest/api/3/issue', body(true));
       } catch (error) {
         const assigneeRejected =
           error instanceof JiraApiError && error.status === 400 && error.details.some((d) => d.startsWith('assignee'));
         if (!assigneeRejected || !issue.assigneeAccountId) throw error;
-        created = await call('POST', '/rest/api/3/issue', { fields: fields(false) });
+        created = await call('POST', '/rest/api/3/issue', body(false));
       }
       return toIssueRef(created);
     },

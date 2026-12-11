@@ -16,6 +16,8 @@
  *   6. reset      – remove the sample from the registry and forget its pull
  *                   requests. Work items already created stay in Jira (the app
  *                   never deletes people's work items); their panel goes quiet.
+ *                   Sample PR numbers keep counting up after a reset, so a new
+ *                   sample PR never picks up an old one's work items.
  *
  * Every dependency is passed in (storage, Jira, clock), so this is unit tested.
  * Errors the admin can fix come back as { ok: false, errors: [message] };
@@ -210,8 +212,12 @@ export function createDemoActions({ stores, checks, listSpaces, now, logger, ran
       }
 
       // 3. The same payload the Bitbucket app sends, through the same validator.
+      // Numbers are never reused, even after a reset, just like Bitbucket: a
+      // work item is found again by (repository, PR number, team), so a reused
+      // number would pick up the work items of an earlier, reset sample PR.
       const records = await sampleRecords();
-      const pullRequestId = (records[0]?.pullRequestId ?? 0) + 1;
+      const pullRequestId = Math.max(records[0]?.pullRequestId ?? 0, await stores.getLastSamplePullRequest()) + 1;
+      await stores.saveLastSamplePullRequest(pullRequestId);
       const { payload, errors } = validatePayload({
         schemaVersion: 1,
         workspace: SAMPLE_WORKSPACE_UUID,
@@ -275,6 +281,10 @@ export function createDemoActions({ stores, checks, listSpaces, now, logger, ran
      */
     async reset(accountId) {
       const records = await sampleRecords();
+      // Remember the highest number first, so numbering continues after the
+      // reset (see openPullRequest). Covers records made before the counter existed.
+      const highest = records[0]?.pullRequestId ?? 0;
+      if (highest > (await stores.getLastSamplePullRequest())) await stores.saveLastSamplePullRequest(highest);
       /** @type {string[]} */
       const workItemsKept = [];
       for (const record of records) {

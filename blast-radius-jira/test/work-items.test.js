@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { createJiraApi, JiraApiError } from '../src/jira/jira-api.js';
 import {
   APP_LABEL,
-  workItemLabel,
+  workItemRef,
   pullRequestUrl,
   providerSummary,
   migrationSummary,
@@ -87,7 +87,12 @@ describe('Jira API client', () => {
   test('refuses unsafe values before sending anything (no JQL or path injection)', async () => {
     const fake = createFakeJira();
     const jira = createJiraApi(fake.request);
-    await assert.rejects(jira.findIssueByLabel('x" OR project = SECRET'), JiraApiError);
+    await assert.rejects(jira.findWorkItemByRef('blast-radius', 'x" OR project = SECRET'), JiraApiError);
+    await assert.rejects(jira.findWorkItemByRef('blast-radius] OR x', 'blast-radius-abc'), JiraApiError);
+    await assert.rejects(
+      jira.createIssue({ projectKey: 'CHK', issueTypeId: '1', summary: 'S', description: {}, labels: [], properties: [{ key: 'Bad Key', value: {} }] }),
+      JiraApiError,
+    );
     await assert.rejects(jira.getIssue('../../admin'), JiraApiError);
     await assert.rejects(jira.setIssueProperty('1/../2', 'blast-radius', {}), JiraApiError);
     await assert.rejects(jira.setIssueProperty('10001', 'Bad Key', {}), JiraApiError);
@@ -126,12 +131,12 @@ describe('work item content', () => {
     assert.ok(!result.includes('\n'));
   });
 
-  test('labels are stable per (PR, team) and differ between teams and PRs', () => {
-    const provider = workItemLabel(record, null);
+  test('work item ids are stable per (PR, team) and differ between teams and PRs', () => {
+    const provider = workItemRef(record, null);
     assert.match(provider, /^blast-radius-[0-9a-f]{12}$/);
-    assert.equal(provider, workItemLabel(demoRecord(), null));
-    assert.notEqual(provider, workItemLabel(record, 'checkout'));
-    assert.notEqual(provider, workItemLabel(demoRecord({ pullRequestId: 3 }), null));
+    assert.equal(provider, workItemRef(demoRecord(), null));
+    assert.notEqual(provider, workItemRef(record, 'checkout'));
+    assert.notEqual(provider, workItemRef(demoRecord({ pullRequestId: 3 }), null));
   });
 
   test('the migration description says exactly what breaks for that team and how to acknowledge', () => {
@@ -179,8 +184,14 @@ describe('creating work items for a PR', () => {
       complete: true,
     });
     // Each work item carries the hidden tag the panel's display condition looks for.
-    assert.deepEqual(fake.issues.get('PAY-1').properties[ISSUE_PROPERTY], { version: 1, role: 'provider' });
-    assert.deepEqual(fake.issues.get('CHK-1').properties[ISSUE_PROPERTY], { version: 1, role: 'migration' });
+    // It also holds the id used to find the work item again, instead of a visible label.
+    assert.deepEqual(fake.issues.get('PAY-1').properties[ISSUE_PROPERTY], { version: 1, role: 'provider', ref: workItemRef(demoRecord(), null) });
+    assert.deepEqual(fake.issues.get('CHK-1').properties[ISSUE_PROPERTY], { version: 1, role: 'migration', ref: workItemRef(demoRecord(), 'checkout') });
+    // The only label people see is the readable one.
+    assert.ok([...fake.issues.values()].every((issue) => issue.labels.length === 1 && issue.labels[0] === APP_LABEL));
+    // The tag is sent with the create request itself, so it can't be missing.
+    const creates = fake.calls.filter((call) => call.method === 'POST' && call.path === '/rest/api/3/issue');
+    assert.ok(creates.every((call) => call.body.properties?.[0]?.key === ISSUE_PROPERTY && call.body.properties[0].value.ref));
     assert.equal(fake.issues.get('CHK-1').assignee, CHECKOUT_OWNER);
     assert.equal(fake.issues.get('LED-1').assignee, LEDGER_OWNER);
     assert.ok(fake.issues.get('CHK-1').labels.includes(APP_LABEL));
@@ -315,5 +326,47 @@ describe('saving work item keys on the record', () => {
     assert.equal(result.teams.find((t) => t.consumerId === 'checkout').issueKey, 'CHK-5');
     assert.equal(result.teams.find((t) => t.consumerId === 'ledger').issueKey, 'LED-1');
     assert.equal(result.history.at(-1).event, 'migration_issue_created');
+  });
+});
+
+describe('finding work items again (no duplicates, no visible technical label)', () => {
+  test('a second run finds the work items by their hidden id and creates nothing', async () => {
+    const { fake, sync } = setup();
+    await sync(demoRecord());
+    const before = fake.issues.size;
+    const again = await sync(demoRecord());
+    assert.equal(fake.issues.size, before);
+    assert.deepEqual(again.assigned.map((a) => a.issueKey), ['PAY-1', 'CHK-1', 'LED-1']);
+  });
+
+  test('work items from before 11 Dec 2026 (id in a label) are still found, and get the hidden id', async () => {
+    const record = demoRecord();
+    const { fake, sync } = setup({
+      existing: [
+        { key: 'PAY-1', project: 'PAY', labels: [APP_LABEL, workItemRef(record, null)] },
+        { key: 'CHK-1', project: 'CHK', labels: [APP_LABEL, workItemRef(record, 'checkout')] },
+        { key: 'LED-1', project: 'LED', labels: [APP_LABEL, workItemRef(record, 'ledger')] },
+      ],
+    });
+    const result = await sync(record);
+    assert.equal(fake.issues.size, 3, 'no duplicates');
+    assert.deepEqual(result.assigned.map((a) => a.issueKey), ['PAY-1', 'CHK-1', 'LED-1']);
+    assert.equal(fake.issues.get('CHK-1').properties[ISSUE_PROPERTY].ref, workItemRef(record, 'checkout'));
+  });
+
+  test('if Jira refuses the property search (index not ready), the label search still prevents duplicates', async () => {
+    const record = demoRecord();
+    const { fake, sync } = setup({
+      propertySearch: false,
+      existing: [{ key: 'CHK-1', project: 'CHK', labels: [APP_LABEL, workItemRef(record, 'checkout')] }],
+    });
+    const result = await sync(record);
+    assert.equal(result.assigned.find((a) => a.consumerId === 'checkout').issueKey, 'CHK-1');
+    assert.equal(result.failures, 0);
+  });
+
+  test('other search errors are not hidden', async () => {
+    const jira = createJiraApi(createFakeJira({ fail: (call) => (call.path === '/rest/api/3/search/jql' ? 503 : null) }).request);
+    await assert.rejects(jira.findWorkItemByRef(ISSUE_PROPERTY, 'blast-radius-abc'), (error) => error instanceof JiraApiError && error.status === 503);
   });
 });

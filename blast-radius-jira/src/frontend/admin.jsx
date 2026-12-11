@@ -23,6 +23,7 @@ import ForgeReconciler, {
   DynamicTable,
   EmptyState,
   Heading,
+  HelperMessage,
   Inline,
   Label,
   Link,
@@ -463,6 +464,7 @@ const TryItTab = ({ onRegistryChanged }) => {
                     value={spaceOptions.find((option) => option.value === pickedSpace) ?? null}
                     onChange={(option) => setPickedSpace(option?.value ?? null)}
                   />
+                  <HelperMessage>Any space works. Pick a test space if you have one.</HelperMessage>
                 </Box>
                 <Inline space="space.100">
                   <LoadingButton
