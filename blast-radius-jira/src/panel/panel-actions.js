@@ -240,7 +240,12 @@ function toView(record, consumerId, accountId) {
     // owner can still acknowledge, to record that the team has handled the change.
     canAcknowledge: team !== null && team.status === 'waiting' && team.owner === accountId && record.state !== 'declined',
     teams: consumerId === null ? record.teams.filter((t) => t.active).map(toTeamView) : [],
-    verdictMessage: consumerId === null ? verdict.message : '',
+    // On the provider work item itself, "Details in PAY-1." would point to the page
+    // the person is already on, so it is left out there.
+    verdictMessage:
+      consumerId === null
+        ? verdict.message.replace(record.providerIssueKey ? ` Details in ${record.providerIssueKey}.` : '', '')
+        : '',
     passing: verdict.verdict === 'passed',
   };
 }

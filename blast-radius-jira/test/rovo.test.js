@@ -22,6 +22,7 @@ import { createStores, REGISTRY_KEY } from '../src/storage/stores.js';
 import { applyIssueKeys, acknowledge, recordKey } from '../src/domain/pr-record.js';
 import { createMemoryKv } from './helpers/memory-kv.js';
 import { demoRegistry, demoRecord, REPOSITORY_UUID, CHECKOUT_OWNER, LEDGER_OWNER } from './helpers/demo.js';
+import { SAMPLE_REPOSITORY_UUID } from '../src/demo/sample-data.js';
 
 const NOW = new Date('2026-12-07T10:00:00Z');
 const spec = (name) => readFileSync(new URL(`../../blast-radius-bitbucket/test/fixtures/${name}`, import.meta.url), 'utf8');
@@ -193,6 +194,13 @@ describe('draft-migration-note', () => {
     assert.match(answer.draft, /acknowledge in the Blast Radius panel on LED-1/);
     assert.match(answer.draft, /https:\/\/bitbucket\.org\/vr-codegeist\/payments-api\/pull-requests\/2/);
     assert.equal(answer.acknowledgedOn, null);
+  });
+
+  test('a sample pull request (Try it tab) gets a description instead of a missing link', () => {
+    const sample = { ...demoPrRecord(), repository: SAMPLE_REPOSITORY_UUID };
+    const answer = draftMigrationNote(demoRegistry(), [sample], { team: 'Ledger' });
+    assert.doesNotMatch(answer.draft, /null/);
+    assert.match(answer.draft, /Pull request: vr-codegeist\/payments-api PR #2 \(a sample pull request/);
   });
 
   test('a team that already acknowledged is not asked again', () => {

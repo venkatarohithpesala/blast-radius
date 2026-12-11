@@ -69,7 +69,8 @@ describe('panel view', () => {
     assert.equal(view.team, null);
     assert.equal(view.canAcknowledge, false);
     assert.deepEqual(view.teams.map((t) => `${t.name}:${t.issueKey}:${t.status}`), ['Checkout:CHK-1:waiting', 'Ledger:LED-1:waiting']);
-    assert.equal(view.verdictMessage, 'Waiting for acknowledgement from Checkout (CHK-1), Ledger (LED-1). Details in PAY-1.');
+    // No "Details in PAY-1." on PAY-1 itself: the person is already there.
+    assert.equal(view.verdictMessage, 'Waiting for acknowledgement from Checkout (CHK-1), Ledger (LED-1).');
     assert.equal(view.passing, false);
   });
 

@@ -356,7 +356,8 @@ export function draftMigrationNote(registry, records, { team, pullRequestId }) {
     '- Update your integration for the changes above (for removed fields, stop reading them; for newly required fields, start sending them).',
     acknowledgeStep,
     '',
-    `Pull request: ${pr.url}`,
+    // Sample pull requests (admin page → Try it) have no Bitbucket page.
+    pr.url ? `Pull request: ${pr.url}` : `Pull request: ${record.repositoryName} PR #${pr.id} (a sample pull request from the Blast Radius Try it tab)`,
     ...(record.providerIssueKey ? [`Provider work item: ${record.providerIssueKey}`] : []),
   ].join('\n');
 
