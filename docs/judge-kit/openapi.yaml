@@ -1,33 +1,78 @@
 openapi: 3.0.3
 info:
   title: Payments API
-  version: 1.0.0
+  version: 1.5.0
+  description: |
+    Synthetic demo service for the Blast Radius project.
+    Takes card payments and issues refunds. Amounts are integers in the
+    smallest currency unit (for example, cents).
+  contact:
+    name: Payments team
+servers:
+  - url: https://payments.example.com/v1
+security:
+  - bearerAuth: []
+tags:
+  - name: Payments
+  - name: Refunds
+
 paths:
   /payments:
     post:
-      summary: Take a payment
+      tags: [Payments]
+      operationId: createPayment
+      summary: Create a payment
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/NewPayment'
+              $ref: '#/components/schemas/CreatePaymentRequest'
       responses:
         '201':
-          description: Payment taken
+          description: Payment created
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Payment'
-  /payments/{paymentId}:
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '409':
+          $ref: '#/components/responses/Conflict'
     get:
-      summary: Get a payment
+      tags: [Payments]
+      operationId: listPayments
+      summary: List payments
       parameters:
-        - name: paymentId
-          in: path
-          required: true
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/PaymentStatus'
+        - name: customerId
+          in: query
+          required: false
           schema:
             type: string
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: A page of payments
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentList'
+
+  /payments/{paymentId}:
+    parameters:
+      - $ref: '#/components/parameters/PaymentId'
+    get:
+      tags: [Payments]
+      operationId: getPayment
+      summary: Get a payment
       responses:
         '200':
           description: The payment
@@ -35,15 +80,73 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Payment'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /payments/{paymentId}/capture:
+    parameters:
+      - $ref: '#/components/parameters/PaymentId'
+    post:
+      tags: [Payments]
+      operationId: capturePayment
+      summary: Capture an authorized payment
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                amount:
+                  type: integer
+                  minimum: 1
+                  description: Amount to capture. Defaults to the full authorized amount.
+      responses:
+        '200':
+          description: Payment captured
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Payment'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /payments/{paymentId}/refunds:
+    parameters:
+      - $ref: '#/components/parameters/PaymentId'
+    get:
+      tags: [Refunds]
+      operationId: listRefundsForPayment
+      summary: List refunds for a payment
+      responses:
+        '200':
+          description: Refunds for the payment
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Refund'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
   /refunds:
     post:
-      summary: Refund a payment
+      tags: [Refunds]
+      operationId: createRefund
+      summary: Refund a payment, fully or partly
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/NewRefund'
+              $ref: '#/components/schemas/CreateRefundRequest'
       responses:
         '201':
           description: Refund created
@@ -51,15 +154,23 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Refund'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
   /refunds/{refundId}:
+    parameters:
+      - name: refundId
+        in: path
+        required: true
+        schema:
+          type: string
+          example: re_8Hk2Lm
     get:
+      tags: [Refunds]
+      operationId: getRefund
       summary: Get a refund
-      parameters:
-        - name: refundId
-          in: path
-          required: true
-          schema:
-            type: string
       responses:
         '200':
           description: The refund
@@ -67,50 +178,196 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Refund'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
 components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+
+  parameters:
+    PaymentId:
+      name: paymentId
+      in: path
+      required: true
+      schema:
+        type: string
+        example: pay_3Jd9Qx
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: false
+      description: Send the same key to safely retry a request.
+      schema:
+        type: string
+        maxLength: 64
+    Limit:
+      name: limit
+      in: query
+      required: false
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+    Cursor:
+      name: cursor
+      in: query
+      required: false
+      schema:
+        type: string
+
   schemas:
-    NewPayment:
+    Currency:
+      type: string
+      description: ISO 4217 currency code.
+      pattern: '^[A-Z]{3}$'
+      example: EUR
+
+    PaymentStatus:
+      type: string
+      enum: [requires_capture, succeeded, failed, canceled]
+
+    RefundReason:
+      type: string
+      enum: [duplicate, fraudulent, requested_by_customer]
+
+    RefundStatus:
+      type: string
+      enum: [pending, succeeded, failed]
+
+    CreatePaymentRequest:
       type: object
-      required: [amount, currency]
+      required: [amount, currency, customerId]
       properties:
         amount:
           type: integer
+          minimum: 1
         currency:
+          $ref: '#/components/schemas/Currency'
+        customerId:
           type: string
         description:
           type: string
+          maxLength: 255
+        capture:
+          type: boolean
+          default: true
+          description: Set to false to only authorize now and capture later.
+        metadata:
+          $ref: '#/components/schemas/Metadata'
+
     Payment:
       type: object
-      required: [id, amount, currency, status]
+      required: [id, amount, currency, status, customerId, createdAt]
       properties:
         id:
+          type: string
+          example: pay_3Jd9Qx
+        amount:
+          type: integer
+        amountRefunded:
+          type: integer
+        currency:
+          $ref: '#/components/schemas/Currency'
+        status:
+          $ref: '#/components/schemas/PaymentStatus'
+        customerId:
+          type: string
+        description:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        metadata:
+          $ref: '#/components/schemas/Metadata'
+
+    PaymentList:
+      type: object
+      required: [data, hasMore]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/Payment'
+        hasMore:
+          type: boolean
+        nextCursor:
+          type: string
+
+    CreateRefundRequest:
+      type: object
+      required: [paymentId, currency]
+      properties:
+        paymentId:
+          type: string
+        amount:
+          type: integer
+          minimum: 1
+          description: Amount to refund. Defaults to the full remaining amount.
+        currency:
+          $ref: '#/components/schemas/Currency'
+        metadata:
+          $ref: '#/components/schemas/Metadata'
+
+    Refund:
+      type: object
+      required: [id, paymentId, amount, currency, status, createdAt]
+      properties:
+        id:
+          type: string
+          example: re_8Hk2Lm
+        paymentId:
           type: string
         amount:
           type: integer
         currency:
-          type: string
+          $ref: '#/components/schemas/Currency'
         status:
+          $ref: '#/components/schemas/RefundStatus'
+        createdAt:
           type: string
-          enum: [pending, succeeded, failed]
-    NewRefund:
+          format: date-time
+        metadata:
+          $ref: '#/components/schemas/Metadata'
+
+    Metadata:
       type: object
-      required: [paymentId]
-      properties:
-        paymentId:
-          type: string
-        amount:
-          type: integer
-        reason:
-          type: string
-    Refund:
+      description: Up to 20 key/value pairs for your own use.
+      maxProperties: 20
+      additionalProperties:
+        type: string
+        maxLength: 500
+
+    Error:
       type: object
-      required: [id, paymentId, amount]
+      required: [code, message]
       properties:
-        id:
+        code:
           type: string
-        paymentId:
+        message:
           type: string
-        amount:
-          type: integer
-        reason:
+        requestId:
           type: string
+
+  responses:
+    BadRequest:
+      description: The request is invalid
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    NotFound:
+      description: The resource was not found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Conflict:
+      description: The request conflicts with the current state
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
