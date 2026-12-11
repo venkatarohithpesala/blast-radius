@@ -8,7 +8,7 @@
  * unit tested with fake replies.
  *
  * Scopes needed (declared in manifest.yml):
- *   read:jira-work   → getIssue, findIssueByLabel
+ *   read:jira-work   → getIssue, findIssueByLabel, listProjects
  *   write:jira-work  → getIssueTypeId (create metadata), createIssue, linkIssues, setIssueProperty, addComment
  *
  * Every value put into a path is checked and URL-encoded here, which is why
@@ -27,6 +27,8 @@ const ISSUE_ID = /^[1-9][0-9]{0,17}$/;
 const PROPERTY_KEY = /^[a-z0-9-]{1,64}$/;
 /** The link type every Jira site has by default. */
 const LINK_TYPE = 'Relates';
+/** listProjects returns at most this many spaces (one page). */
+export const MAX_PROJECTS = 50;
 
 /**
  * Error for any Jira API call that didn't succeed.
@@ -107,6 +109,25 @@ export function createJiraApi(request) {
   }
 
   return {
+    /**
+     * Spaces where the caller (the app) may create work items, sorted by name.
+     * Software and business spaces only: service desks use request types instead.
+     * Used by the admin page's "Try it" tab to offer spaces for the sample.
+     * @returns {Promise<Array<{ key: string, name: string }>>}
+     */
+    async listProjects() {
+      const result = await call(
+        'GET',
+        `/rest/api/3/project/search?action=create&typeKey=${encodeURIComponent('software,business')}&orderBy=name&maxResults=${MAX_PROJECTS}`,
+      );
+      /** @type {unknown[]} */
+      const values = Array.isArray(result?.values) ? result.values : [];
+      return values
+        .map((value) => /** @type {{ key?: unknown, name?: unknown }} */ (value))
+        .filter((p) => typeof p.key === 'string' && PROJECT_KEY.test(p.key) && typeof p.name === 'string')
+        .map((p) => ({ key: /** @type {string} */ (p.key), name: /** @type {string} */ (p.name) }));
+    },
+
     /**
      * Does this work item exist (and can the app see it)?
      * Returns its id and current key (Jira follows moved items to their new key), or null.

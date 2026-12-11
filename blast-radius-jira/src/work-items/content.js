@@ -16,6 +16,7 @@
  */
 import crypto from 'node:crypto';
 import { formatOperation } from '../domain/operations.js';
+import { isSampleRecord } from '../demo/sample-data.js';
 
 /** Every work item Blast Radius creates carries this label (easy to filter in Jira). */
 export const APP_LABEL = 'blast-radius';
@@ -45,9 +46,12 @@ export function workItemLabel(record, consumerId) {
 /**
  * The PR's web address. repositoryName is validated as "workspace/repo"
  * (letters, digits, . _ -), so it is safe to put in a URL as is.
+ * Sample pull requests from the admin page's "Try it" tab have no page: null.
  * @param {PrRecord} record
+ * @returns {string | null}
  */
 export function pullRequestUrl(record) {
+  if (isSampleRecord(record)) return null;
   return `https://bitbucket.org/${record.repositoryName}/pull-requests/${record.pullRequestId}`;
 }
 
@@ -323,7 +327,9 @@ function code(value) {
 function mention(accountId) {
   return { type: 'mention', attrs: { id: accountId } };
 }
-/** @param {string} value @param {string} href */
+/** @param {string} value @param {string | null} href */
 function link(value, href) {
+  // No address (a sample pull request): plain text instead of a dead link.
+  if (!href) return text(value);
   return { type: 'text', text: value, marks: [{ type: 'link', attrs: { href } }] };
 }

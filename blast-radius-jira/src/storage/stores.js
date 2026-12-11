@@ -59,6 +59,7 @@ export const MAX_VALUE_BYTES = 200 * 1024;
  * @typedef {{
  *   get(key: string): Promise<unknown>,
  *   set(key: string, value: unknown): Promise<void>,
+ *   delete(key: string): Promise<void>,
  *   query(): KeyQuery,
  * }} KeyValueStore
  */
@@ -124,6 +125,16 @@ export function createStores(kv) {
     },
 
     /**
+     * Remove a PR record (used only to reset the admin page's sample data).
+     * Deleting a record that doesn't exist is fine.
+     * @param {string} repositoryUuid
+     * @param {number} pullRequestId
+     */
+    async deleteRecord(repositoryUuid, pullRequestId) {
+      await kv.delete(recordKey(repositoryUuid, pullRequestId));
+    },
+
+    /**
      * All stored PR records, newest first (used by the Rovo / MCP tools).
      * Reads at most `max` records (100 per page); damaged entries are skipped.
      * @param {number} [max]
@@ -170,6 +181,16 @@ export function createStores(kv) {
     },
 
     /**
+     * Forget which PR record a work item belongs to (sample reset only).
+     * Its Blast Radius panel then shows nothing.
+     * @param {string} issueId
+     */
+    async deleteIssueLink(issueId) {
+      if (!ISSUE_ID.test(issueId)) return;
+      await kv.delete(`issue:${issueId}`);
+    },
+
+    /**
      * The reminders a team has had for a PR, or null if none yet.
      * Damaged entries count as "none yet" (worst case: one extra reminder).
      * @param {string} repositoryUuid
@@ -190,6 +211,16 @@ export function createStores(kv) {
      */
     async saveReminder(repositoryUuid, pullRequestId, consumerId, state) {
       await kv.set(reminderKey(repositoryUuid, pullRequestId, consumerId), state);
+    },
+
+    /**
+     * Remove a team's reminder count (sample reset only).
+     * @param {string} repositoryUuid
+     * @param {number} pullRequestId
+     * @param {string} consumerId
+     */
+    async deleteReminder(repositoryUuid, pullRequestId, consumerId) {
+      await kv.delete(reminderKey(repositoryUuid, pullRequestId, consumerId));
     },
 
     /**

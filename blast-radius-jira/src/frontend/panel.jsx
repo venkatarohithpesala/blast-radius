@@ -108,15 +108,22 @@ const App = () => {
   );
 };
 
-/** "vr-codegeist/payments-api · PR #2: Simplify refunds…" as a link. */
+/**
+ * "vr-codegeist/payments-api · PR #2: Simplify refunds…" as a link.
+ * Sample pull requests (admin page → Try it) have no Bitbucket page: plain text.
+ */
 const PullRequestLine = ({ view }) => (
   <Stack space="space.050">
     <Text>
       <Strong>{view.apiName}</Strong> change in{' '}
-      <Link href={view.pullRequest.url} openNewTab>
-        PR #{view.pullRequest.id}
-        {view.pullRequest.title ? `: ${view.pullRequest.title}` : ''}
-      </Link>
+      {view.pullRequest.url ? (
+        <Link href={view.pullRequest.url} openNewTab>
+          PR #{view.pullRequest.id}
+          {view.pullRequest.title ? `: ${view.pullRequest.title}` : ''}
+        </Link>
+      ) : (
+        `PR #${view.pullRequest.id}${view.pullRequest.title ? `: ${view.pullRequest.title}` : ''}`
+      )}
     </Text>
     <Text size="small" color="color.text.subtlest">
       {view.pullRequest.repositoryName}

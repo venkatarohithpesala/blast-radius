@@ -43,7 +43,7 @@ import { pullRequestUrl, acknowledgementComment } from '../work-items/content.js
 /**
  * @typedef {Object} PanelView
  * @property {'migration' | 'provider'} role
- * @property {{ id: number, title: string, url: string, repositoryName: string, sourceBranch: string,
+ * @property {{ id: number, title: string, url: string | null, repositoryName: string, sourceBranch: string,
  *             state: 'open' | 'merged' | 'declined', closedAt: string | null, mergedBeforeAcknowledgement: string[] }} pullRequest
  * @property {string} apiName
  * @property {string} updatedAt          When this PR's record last changed (ISO).

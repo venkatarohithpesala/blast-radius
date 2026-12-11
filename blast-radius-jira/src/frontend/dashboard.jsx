@@ -215,7 +215,7 @@ const PullRequests = ({ rows, truncated, now }) => {
       <EmptyState
         width="wide"
         header="No pull requests checked yet"
-        description="When a pull request changes a registered OpenAPI file, Blast Radius checks it and it appears here."
+        description="When a pull request changes a registered OpenAPI file, Blast Radius checks it and it appears here. To see it work right away, a Jira administrator can open Jira settings → Apps → Blast Radius → Try it."
       />
     );
   }
@@ -360,7 +360,7 @@ const Waiting = ({ rows }) => {
 const DependencyMap = ({ apis }) => {
   const [selected, setSelected] = useState(apis[0]?.id ?? null);
   if (apis.length === 0) {
-    return <EmptyState width="wide" header="No APIs registered" description="A Jira administrator registers APIs in Jira settings → Apps → Blast Radius." />;
+    return <EmptyState width="wide" header="No APIs registered" description="A Jira administrator registers APIs in Jira settings → Apps → Blast Radius, or adds sample data on its Try it tab." />;
   }
   const api = apis.find((candidate) => candidate.id === selected) ?? apis[0];
   const options = apis.map((candidate) => ({ label: candidate.name, value: candidate.id }));
@@ -492,12 +492,19 @@ const Activity = ({ rows, truncated, now }) => {
 // ---------------------------------------------------------------------------
 // Small shared pieces
 
-/** "#3 Require customerId…" linking to Bitbucket, with the repository below. */
+/**
+ * "#3 Require customerId…" linking to Bitbucket, with the repository below.
+ * Sample pull requests (admin page → Try it) have no Bitbucket page: plain text.
+ */
 const PullRequestLink = ({ pullRequest }) => (
   <Stack space="space.0">
-    <Link href={pullRequest.url} openNewTab>
-      {`PR #${pullRequest.id}${pullRequest.title ? `: ${pullRequest.title}` : ''}`}
-    </Link>
+    {pullRequest.url ? (
+      <Link href={pullRequest.url} openNewTab>
+        {`PR #${pullRequest.id}${pullRequest.title ? `: ${pullRequest.title}` : ''}`}
+      </Link>
+    ) : (
+      <Text>{`PR #${pullRequest.id}${pullRequest.title ? `: ${pullRequest.title}` : ''}`}</Text>
+    )}
     <Text size="small" color="color.text.subtle">
       {pullRequest.repository}
     </Text>
