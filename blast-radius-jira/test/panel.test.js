@@ -14,6 +14,7 @@ import { createWorkItemSync } from '../src/work-items/sync-work-items.js';
 import { createIngestHandler } from '../src/webtrigger/handle-ingest.js';
 import { sign } from '../src/webtrigger/signature.js';
 import { createMemoryKv } from './helpers/memory-kv.js';
+import { SAMPLE_REPOSITORY_UUID } from '../src/demo/sample-data.js';
 import { createFakeJira } from './helpers/fake-jira.js';
 import { demoRecord, demoRegistry, demoPayload, REPOSITORY_UUID, CHECKOUT_OWNER, LEDGER_OWNER } from './helpers/demo.js';
 
@@ -48,11 +49,27 @@ describe('panel view', () => {
     assert.equal(view.role, 'migration');
     assert.equal(view.apiName, 'Payments API');
     assert.equal(view.pullRequest.url, 'https://bitbucket.org/vr-codegeist/payments-api/pull-requests/2');
+    assert.equal(view.pullRequest.sample, false);
     assert.equal(view.team.name, 'Checkout');
     assert.equal(view.team.status, 'waiting');
     assert.deepEqual(view.team.changes.map((c) => c.operation), ['POST /refunds', 'POST /refunds']);
     assert.equal(view.canAcknowledge, true);
     assert.deepEqual(view.teams, [], 'team panels do not list other teams');
+  });
+
+  test('a Try it sample pull request is marked as a sample and has no link', async () => {
+    const kv = createMemoryKv();
+    const stores = createStores(kv);
+    const record = applyIssueKeys({ ...demoRecord(), repository: SAMPLE_REPOSITORY_UUID }, [
+      { consumerId: 'checkout', issueKey: 'CHK-1', issueId: IDS.checkout },
+    ], NOW);
+    await stores.saveRecord(record);
+    await stores.saveIssueLink(IDS.checkout, { repository: record.repository, pullRequestId: record.pullRequestId, consumerId: 'checkout' });
+    const logger = { info: () => {}, warn: () => {} };
+    const view = await createPanelActions({ stores, now: () => NOW, jira: null, logger }).load(IDS.checkout, CHECKOUT_OWNER);
+
+    assert.equal(view.pullRequest.sample, true);
+    assert.equal(view.pullRequest.url, null);
   });
 
   test('anyone else sees the status but cannot acknowledge', async () => {

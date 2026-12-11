@@ -26,6 +26,7 @@ import { parseContract, ContractParseError } from '../contract/parse-contract.js
 import { findBreakingChanges } from '../contract/find-breaking-changes.js';
 import { HTTP_METHODS, isObject } from '../contract/openapi-utils.js';
 import { pullRequestUrl } from '../work-items/content.js';
+import { isSampleRecord } from '../demo/sample-data.js';
 
 /** Caps that keep tool answers small enough for an AI agent to read well. */
 export const LIMITS = Object.freeze({ operations: 20, teams: 50, pullRequests: 5, changes: 50, items: 25 });
@@ -491,7 +492,9 @@ export function acknowledgementAnswer(record, consumerId, key, acknowledgedNow) 
     ? `The pull request was already ${record.state}, so this only records that ${name} has seen the changes.`
     : waiting.length > 0
       ? `Still waiting for ${waiting.map((team) => (team.workItem ? `${team.team} (${team.workItem})` : team.team)).join(', ')}.`
-      : 'Every affected team has acknowledged, so the Blast Radius check on the pull request passes on its next run (a push, or Rerun in Bitbucket).';
+      : isSampleRecord(record)
+        ? 'Every affected team has acknowledged. Click Refresh on the Try it tab (Jira settings → Apps → Blast Radius) and the sample pull request is ready to merge.'
+        : 'Every affected team has acknowledged, so the Blast Radius check on the pull request passes on its next run (a push, or Rerun in Bitbucket).';
 
   return {
     acknowledged: true,

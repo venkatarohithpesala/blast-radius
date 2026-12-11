@@ -563,8 +563,8 @@ const TryItTab = ({ onRegistryChanged }) => {
         <Stack space="space.150">
           <Heading size="small">3. Acknowledge, then merge</Heading>
           <Text>
-            Open a team's work item and click Acknowledge in the Blast Radius panel, or ask the Blast Radius agent in Rovo,
-            for example "Acknowledge {status.pullRequests[0].teams[0]?.workItem ?? 'KAN-2'}". Then click Refresh. When every
+            Open a team's work item and click Acknowledge in the Blast Radius panel or, if your site has Rovo, ask the Blast
+            Radius agent, for example "Acknowledge {status.pullRequests[0].teams[0]?.workItem ?? 'KAN-2'}". Then click Refresh. When every
             team has acknowledged, the pull request is ready to merge.
           </Text>
           <DynamicTable
@@ -653,8 +653,8 @@ const TryItTab = ({ onRegistryChanged }) => {
             </LoadingButton>
           </Inline>
           <Text>
-            Also try the Blast Radius dashboard (Apps menu) and the Blast Radius agent in Rovo, for example "Who uses GET
-            /refunds/{'{refundId}'}?"
+            Also try the Blast Radius dashboard (Apps menu) and, if your site has Rovo, the Blast Radius agent, for example
+            "Who uses GET /refunds/{'{refundId}'}?"
           </Text>
         </Stack>
       )}

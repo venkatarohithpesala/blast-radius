@@ -16,6 +16,7 @@ import {
   checkContractChange,
   draftMigrationNote,
   pendingAcknowledgements,
+  acknowledgementAnswer,
 } from '../src/rovo/queries.js';
 import { createRovoActions, askingAccountId } from '../src/rovo/actions.js';
 import { createStores, REGISTRY_KEY } from '../src/storage/stores.js';
@@ -300,5 +301,19 @@ describe('listing records', () => {
     assert.equal(limited.length, 50);
     assert.equal(limited[0].pullRequestId, limited.reduce((max, r) => Math.max(max, r.pullRequestId), 0), 'newest first after cutting');
     assert.ok(kv.data.has(recordKey(REPOSITORY_UUID, 230)));
+  });
+});
+
+describe('acknowledgement answer', () => {
+  test('once every team has acknowledged: Rerun for a real PR, the Try it tab for a sample', () => {
+    const both = (record) =>
+      acknowledge(acknowledge(record, 'checkout', CHECKOUT_OWNER, NOW).record, 'ledger', LEDGER_OWNER, NOW).record;
+
+    const real = acknowledgementAnswer(both(demoPrRecord()), 'ledger', 'LED-1', true);
+    assert.match(real.summary, /Rerun in Bitbucket/);
+
+    const sample = acknowledgementAnswer(both({ ...demoPrRecord(), repository: SAMPLE_REPOSITORY_UUID }), 'ledger', 'LED-1', true);
+    assert.match(sample.summary, /Refresh on the Try it tab/);
+    assert.doesNotMatch(sample.summary, /Bitbucket/);
   });
 });

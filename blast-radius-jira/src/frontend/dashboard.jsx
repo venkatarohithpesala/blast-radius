@@ -15,6 +15,7 @@
 import React, { useEffect, useState } from 'react';
 import ForgeReconciler, {
   Box,
+  Button,
   DynamicTable,
   EmptyState,
   Heading,
@@ -25,6 +26,7 @@ import ForgeReconciler, {
   LoadingButton,
   Lozenge,
   SectionMessage,
+  SectionMessageAction,
   Select,
   Spinner,
   Stack,
@@ -38,7 +40,8 @@ import ForgeReconciler, {
   User,
   xcss,
 } from '@forge/react';
-import { invoke } from '@forge/bridge';
+import { invoke, router, view } from '@forge/bridge';
+import { adminPagePath } from './admin-page-path.js';
 
 /** Rows per table page. */
 const ROWS_PER_PAGE = 10;
@@ -75,6 +78,7 @@ const tileStyle = xcss({
   borderRadius: 'border.radius.200',
   padding: 'space.200',
   minWidth: '180px',
+  flexGrow: 1,
 });
 
 const panelStyle = xcss({ paddingTop: 'space.200' });
@@ -82,6 +86,14 @@ const panelStyle = xcss({ paddingTop: 'space.200' });
 const App = () => {
   const [state, setState] = useState({ loading: true, dashboard: null, error: null });
   const [refreshing, setRefreshing] = useState(false);
+  const [adminPath, setAdminPath] = useState(null);
+
+  useEffect(() => {
+    view
+      .getContext()
+      .then((context) => setAdminPath(adminPagePath(context?.localId)))
+      .catch(() => setAdminPath(null));
+  }, []);
 
   const load = async () => {
     try {
@@ -143,7 +155,19 @@ const App = () => {
       </Inline>
 
       {totals.apis === 0 && (
-        <SectionMessage appearance="information" title="No APIs registered yet">
+        <SectionMessage
+          appearance="information"
+          title="No APIs registered yet"
+          actions={
+            adminPath
+              ? [
+                  <SectionMessageAction key="try-it" onClick={() => router.navigate(adminPath)}>
+                    Try it with sample data (Jira admins)
+                  </SectionMessageAction>,
+                ]
+              : []
+          }
+        >
           <Text>
             A Jira administrator adds APIs and the teams that use them in Jira settings → Apps → Blast Radius. Pull
             requests that change a registered OpenAPI file then show up here.
@@ -151,14 +175,19 @@ const App = () => {
         </SectionMessage>
       )}
 
-      <Inline space="space.200" shouldWrap>
-        <Tile label="Pull requests blocked" value={totals.blockedPullRequests} />
-        <Tile label="Acknowledgements waiting" value={totals.waitingAcknowledgements} />
-        <Tile label="Breaking changes caught (30 days)" value={totals.breakingChangesCaught} />
-        <Tile label="Merged before acknowledgement" value={totals.mergedBeforeAcknowledgement} />
-        <Tile label="Consumer teams" value={totals.teams} />
-        <Tile label="APIs watched" value={totals.apis} />
-      </Inline>
+      {/* Two even rows: what needs attention now, then what Blast Radius covers. */}
+      <Stack space="space.200">
+        <Inline space="space.200" shouldWrap>
+          <Tile label="Pull requests blocked" value={totals.blockedPullRequests} />
+          <Tile label="Acknowledgements waiting" value={totals.waitingAcknowledgements} />
+          <Tile label="Merged before acknowledgement" value={totals.mergedBeforeAcknowledgement} />
+        </Inline>
+        <Inline space="space.200" shouldWrap>
+          <Tile label="Breaking changes caught (30 days)" value={totals.breakingChangesCaught} />
+          <Tile label="Consumer teams" value={totals.teams} />
+          <Tile label="APIs watched" value={totals.apis} />
+        </Inline>
+      </Stack>
 
       <Tabs id="blast-radius-dashboard">
         <TabList>
@@ -169,7 +198,12 @@ const App = () => {
         </TabList>
         <TabPanel>
           <Box xcss={panelStyle}>
-            <PullRequests rows={dashboard.pullRequests} truncated={dashboard.truncated.pullRequests} now={now} />
+            <PullRequests
+              rows={dashboard.pullRequests}
+              truncated={dashboard.truncated.pullRequests}
+              now={now}
+              adminPath={adminPath}
+            />
           </Box>
         </TabPanel>
         <TabPanel>
@@ -209,13 +243,20 @@ const Tile = ({ label, value }) => (
 // ---------------------------------------------------------------------------
 // Pull requests
 
-const PullRequests = ({ rows, truncated, now }) => {
+const PullRequests = ({ rows, truncated, now, adminPath }) => {
   if (rows.length === 0) {
     return (
       <EmptyState
         width="wide"
         header="No pull requests checked yet"
         description="When a pull request changes a registered OpenAPI file, Blast Radius checks it and it appears here. To see it work right away, a Jira administrator can open Jira settings → Apps → Blast Radius → Try it."
+        primaryAction={
+          adminPath ? (
+            <Button appearance="primary" onClick={() => router.navigate(adminPath)}>
+              Open Try it
+            </Button>
+          ) : undefined
+        }
       />
     );
   }

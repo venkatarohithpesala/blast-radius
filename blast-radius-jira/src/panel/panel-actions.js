@@ -18,6 +18,7 @@ import { acknowledge, isAcknowledged } from '../domain/pr-record.js';
 import { buildVerdict } from '../domain/verdict.js';
 import { formatOperation } from '../domain/operations.js';
 import { pullRequestUrl, acknowledgementComment } from '../work-items/content.js';
+import { isSampleRecord } from '../demo/sample-data.js';
 
 /** @typedef {ReturnType<typeof import('../storage/stores.js').createStores>} Stores */
 /** @typedef {import('../domain/pr-record.js').PrRecord} PrRecord */
@@ -43,7 +44,7 @@ import { pullRequestUrl, acknowledgementComment } from '../work-items/content.js
 /**
  * @typedef {Object} PanelView
  * @property {'migration' | 'provider'} role
- * @property {{ id: number, title: string, url: string | null, repositoryName: string, sourceBranch: string,
+ * @property {{ id: number, title: string, url: string | null, sample: boolean, repositoryName: string, sourceBranch: string,
  *             state: 'open' | 'merged' | 'declined', closedAt: string | null, mergedBeforeAcknowledgement: string[] }} pullRequest
  * @property {string} apiName
  * @property {string} updatedAt          When this PR's record last changed (ISO).
@@ -227,6 +228,8 @@ function toView(record, consumerId, accountId) {
       id: record.pullRequestId,
       title: record.title,
       url: pullRequestUrl(record),
+      // A Try it sample has no Bitbucket page; its check runs again from the Try it tab.
+      sample: isSampleRecord(record),
       repositoryName: record.repositoryName,
       sourceBranch: record.sourceBranch,
       state: record.state ?? 'open',

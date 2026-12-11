@@ -225,7 +225,13 @@ const MigrationView = ({ view, busy, onAcknowledge, justAcknowledged }) => {
               <User accountId={team.acknowledgement.accountId} />
               <Text>acknowledged on {formatTime(team.acknowledgement.at)}.</Text>
             </Inline>
-            <Text>The pull request's Blast Radius check updates on its next run (push, or Rerun in Bitbucket).</Text>
+            {view.pullRequest.state === 'open' && (
+              <Text>
+                {view.pullRequest.sample
+                  ? 'To see the sample pull request update, click Refresh on the Try it tab (Jira settings → Apps → Blast Radius).'
+                  : "The pull request's Blast Radius check updates on its next run (push, or Rerun in Bitbucket)."}
+              </Text>
+            )}
           </Stack>
         </SectionMessage>
       )}
