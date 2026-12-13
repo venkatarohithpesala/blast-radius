@@ -3,13 +3,15 @@
 **Tagline:** Know who your API change breaks before you merge, and get their sign-off in Jira.
 
 **Category:** Apps for Software Teams
-**Bonus:** Best app with Atlassian MCP
+**Bonus:** Best app with Atlassian MCP (also eligible: Best Agents)
 
 ---
 
 ## Inspiration
 
 In a company with many services, one team owns an API and several other teams call it. The owning team removes a field, or makes one required. The pull request looks harmless, the tests pass, and it merges. The teams that depended on that field find out in production.
+
+The video tells it as a short story. On Friday, the Payments team removes the `currency` field from refunds, a field it thinks nobody uses. On Monday, Checkout can't refund customers and Ledger's books don't add up. Payments never knew who depended on that field, and nobody warned them.
 
 The diff was never the hard part: tools can tell you a change is "breaking". The hard questions are **who** uses the part that changed, **whether they know**, and **whether they're ready**. Today the answer lives in someone's head, a stale wiki page or a Slack thread.
 
@@ -91,7 +93,7 @@ Everything runs on **Forge**: no outside servers, databases or paid services.
   - `webtrigger` and `scheduledTrigger`;
   - `rovo:agent`, `action`, `rovo:mcp` and `rovo:skill`.
 - Integrates **Jira**, **Bitbucket** and **Rovo**.
-- Both apps install from a share link and run entirely on Atlassian's platform.
+- Both apps install from a share link and run entirely on Forge, with no outside servers or databases.
 
 ## Best app with Atlassian MCP
 
@@ -108,6 +110,17 @@ A **skill** (`api-contract-impact`) tells the agent when to call these tools: be
 **One deliberate limit:** coding agents can ask, but they **can't acknowledge**. Signing off for a team stays a human decision, in Jira or in Rovo, and only by that team's owner. The tools are read-only, and they never return people's account IDs.
 
 The same actions power the Rovo agent, so humans in Jira and agents in an editor get the same answers from the same data.
+
+## Also eligible: Best Agents
+
+The **Blast Radius agent** (`rovo:agent`) has 6 actions: the 5 read-only ones above, plus `acknowledge-change`. A team owner can ask "what do I need to acknowledge?", review the changes, and sign off in the chat. It follows the same rule as the panel: only the team's registered owner can acknowledge, and the work item gets a comment saying it was done through Rovo. The reusable **`rovo:skill`** (`api-contract-impact`) and the actions are shared with the MCP server, so there is one set of rules for people and agents.
+
+## Design
+
+- **Help appears where people already work.** The panel shows up on the work item by itself, with a status badge; owners don't install or open anything extra.
+- **Decisions first.** The merge check message starts with what to do ("Waiting for Ledger to acknowledge…"), then gives the details.
+- **Every finding points to its source.** Each row in the Bitbucket report links to the exact line of the OpenAPI file, and each team's work item says exactly which operations break for that team.
+- **Easy to try.** The Try it tab runs the whole story in about 5 minutes without Bitbucket, and everything except the Rovo agent works on sites without Rovo.
 
 ## Challenges we ran into
 
