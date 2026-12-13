@@ -62,7 +62,7 @@ Teams that share internal APIs: backend and platform engineers, tech leads, API 
 |---|---|
 | `blast-radius-jira/` | The Jira app: receives checks, decides the result, creates work items, the Acknowledge panel, the dashboard, the admin pages, reminders, the Rovo agent and the MCP tools. |
 | `blast-radius-bitbucket/` | The Bitbucket app: the merge check, the pull request report, and the settings page that connects Bitbucket to Jira. |
-| `docs/` | The judge guide, sample files, the Devpost write-up, the video script, the privacy policy and the app icon. |
+| `docs/` | The judge guide, sample files, the Devpost write-up, the privacy policy and the app icon. |
 
 ## How it is built
 
@@ -83,7 +83,7 @@ The apps keep all data inside the customer's own Jira site and Bitbucket workspa
 
 ## For developers
 
-You need Node.js 22 or newer and the Forge CLI (`npm install -g @forge/cli`).
+You need Node.js 22.12 or newer (we use 24) and the Forge CLI (`npm install -g @forge/cli`).
 
 Run the checks for each app:
 

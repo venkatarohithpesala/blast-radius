@@ -22,7 +22,7 @@ You need a Jira Cloud site where you're an admin. Any plan works, including Free
 1. Open this link: **[Install Blast Radius for Jira](https://developer.atlassian.com/console/install/3679d6b1-9cc7-4d78-8288-187c260d1d20?signature=AYABeMAs3rozXS71q3nlLIQX18kAAAADAAdhd3Mta21zAEthcm46YXdzOmttczp1cy13ZXN0LTI6NzA5NTg3ODM1MjQzOmtleS83MDVlZDY3MC1mNTdjLTQxYjUtOWY5Yi1lM2YyZGNjMTQ2ZTcAuAECAQB4CxqLTo9l4lqXuFjNim1xJM%2Bp%2F3TVP9xHS2BrU5DRRucBia%2FdqQvdf5qZ8rcl%2BM24vwAAAH4wfAYJKoZIhvcNAQcGoG8wbQIBADBoBgkqhkiG9w0BBwEwHgYJYIZIAWUDBAEuMBEEDH4k%2F8jaE4297AsNcgIBEIA7BV1M8PQ4pyXrrnLJBLQxAJaajDIQlfg%2FDtHGEL5PwqP8%2B8iYmklLEZVXqotwPn3Q0W7EWHpomOCskfMAB2F3cy1rbXMAS2Fybjphd3M6a21zOmV1LXdlc3QtMTo3MDk1ODc4MzUyNDM6a2V5LzQ2MzBjZTZiLTAwYzMtNGRlMi04NzdiLTYyN2UyMDYwZTVjYwC4AQICAHi9bVMAkme4qVQX1fQHo6ePw3H40A7cGfz7yrmSfBWMXgGFJ1aj9lu7834hpn3gve7NAAAAfjB8BgkqhkiG9w0BBwagbzBtAgEAMGgGCSqGSIb3DQEHATAeBglghkgBZQMEAS4wEQQMUqNpnsocjYIVSGzfAgEQgDtBsdF8vqPgoNO0LjK5MLlUDrE3TpWvSJ2MEmxUSDt05y8RANzgrCxFOgu6DQdsLDEltF8WpSK7YMdu4QAHYXdzLWttcwBLYXJuOmF3czprbXM6dXMtZWFzdC0xOjcwOTU4NzgzNTI0MzprZXkvNmMxMjBiYTAtNGNkNS00OTg1LWI4MmUtNDBhMDQ5NTJjYzU3ALgBAgIAeDYASx0XCjkny4iLV6vz%2BKtEGSGT6kdt0QRpkn6D%2FlVEAYkTusHb5NgdKeuxHnEXVioAAAB%2BMHwGCSqGSIb3DQEHBqBvMG0CAQAwaAYJKoZIhvcNAQcBMB4GCWCGSAFlAwQBLjARBAwdNZilavWVAI0LILwCARCAO%2FW85Yq6Y62HAG%2FqXha07yu%2BGdPYFDoMwNZzvGA9B0AO4u6rCAm%2BXYIsuz2xpA04AV5B962jKIHaWqemAgAAAAAMAAAQAAAAAAAAAAAAAAAAAPlG7cjL5lM1tiq2BrqxnbP%2F%2F%2F%2F%2FAAAAAQAAAAAAAAAAAAAAAQAAADIMvbVxQeP1sf5ZnAuWxmuaP%2BoGvuBD1itksM3y9UbI4%2Fnw%2BybqBqTzgNqfN2kDPyHIL5de592CbnKObTtOM9Sm1rg%3D&product=jira)**
 2. Choose your Jira site.
 3. Click **Install**.
-4. When you see **Installation successful**, close the window.
+4. When you see **Installation successful**, close the dialog.
 
 ### Step 2: Open Blast Radius
 
@@ -37,7 +37,7 @@ You'll see the **Try it** tab.
 1. Leave the space as it is, or pick another. Any space works.
 2. Click **Add sample data**.
 
-This adds a pretend **Payments API** and two pretend teams that use it: **Checkout** and **Ledger**. You are the owner of both.
+This adds a pretend **Payments API** and two pretend teams that use it: **Checkout (sample)** and **Ledger (sample)**. You are the owner of both, so you can sign off for either.
 
 ### Step 4: Break the API
 
@@ -46,13 +46,13 @@ This adds a pretend **Payments API** and two pretend teams that use it: **Checko
 
 You'll see:
 
-- **Sample PR #1 is blocked.**
-- Two new Jira work items: one for Checkout and one for Ledger.
+- **Sample PR #1 is blocked by the merge check.**
+- Two new Jira work items, one for each team, with their keys (for example KAN-2 and KAN-3).
 
 ### Step 5: Sign off as each team
 
-1. Click the **Checkout** work item. It opens in Jira.
-2. On the right, find the **Blast Radius** panel. It explains exactly what breaks for this team.
+1. In that message, click the work item key next to **Checkout (sample)**. The work item opens.
+2. On the right side of the work item, find **Blast Radius** (click it to open it if it's folded). It explains exactly what breaks for this team.
 3. Click **Acknowledge**.
 4. Do the same for the **Ledger** work item.
 
@@ -72,9 +72,9 @@ In Jira's top menu, click **Apps, then Blast Radius**. The dashboard shows block
 
 ## Optional: ask Rovo (2 minutes)
 
-*Needs a site with Rovo. If you don't see an **Ask Rovo** button, your site doesn't have it (the Free plan doesn't), so skip this part.*
+*Needs a site with Rovo. If you don't see an **Ask Rovo** button, your site doesn't have it (the Free plan doesn't), so skip this part. A free developer site (go.atlassian.com/cloud-dev) includes Rovo.*
 
-1. Repeat Steps 3 and 4 to get a blocked pull request.
+1. If every team has already signed off, repeat Step 4 to get a new blocked pull request.
 2. Click **Ask Rovo** and choose the **Blast Radius** agent.
 3. Type any of these:
    - `What do I need to acknowledge?`
@@ -90,14 +90,14 @@ Rovo gives the same answers as the panel and follows the same rules: only a team
 A developer's AI coding assistant can ask Blast Radius **"what breaks if I change this?"** *before* opening a pull request.
 
 1. Turn on the tools (org admins only):
-   1. Go to **admin.atlassian.com** and open your site.
-   2. Open **Connected apps, then Blast Radius, then Tools**.
+   1. Go to **admin.atlassian.com**, then **Apps**, then **Sites**, and open your site.
+   2. Open **Connected apps**, then **Blast Radius**, then the **Tools** tab.
    3. Click **Enable tools**.
 2. Add Blast Radius to your MCP client. For example, in Claude Code run:
    ```
    claude mcp add --transport http blast-radius https://mcp.atlassian.com/forge/3679d6b1-9cc7-4d78-8288-187c260d1d20
    ```
-3. Type `/mcp` and sign in with your Atlassian account.
+3. Restart Claude Code, type `/mcp`, choose **blast-radius** and sign in with your Atlassian account.
 4. Ask: `What breaks if I change POST /refunds?`
 
 Only people can acknowledge. Coding agents can ask questions, but they can't sign off for a team.
@@ -124,15 +124,15 @@ This is the full product. Each step below is short.
 
 ### C. Turn on the check for your repository
 
-1. Click **⋯** next to `payments-api` in the left sidebar, then **Repository settings**.
+1. In the left sidebar, click the three dots (**...**) next to `payments-api`, then **Repository settings**.
 2. Click **Custom merge checks**.
-3. Next to **Blast Radius**, click **Add check** and choose branch **main**. Click **Save**.
+3. Click **Add check**, choose **Blast Radius**, and choose the **main** branch. Click **Save**.
 
 > **On Bitbucket Free,** the check is a *warning*: it shows the result but doesn't stop the merge. Blocking the merge ("Required") needs Bitbucket Premium. Everything else works the same.
 
 ### D. Connect Bitbucket to Jira
 
-1. **In Jira:** Blast Radius, then **Bitbucket connection** tab, then **Create connection code**, then **Copy**.
+1. **In Jira:** open Blast Radius (Step 2), then the **Bitbucket connection** tab, then click **Create connection code**. Click in the code box, press **Ctrl+A**, then **Ctrl+C** to copy it (on a Mac, Cmd+A and Cmd+C). The code is shown only once.
 2. **In Bitbucket:** the **gear icon**, then **Workspace settings**, then **Blast Radius** (under Forge Apps).
 3. Paste the code and click **Save and test**.
 
@@ -140,7 +140,7 @@ You'll see **Connected**.
 
 ### E. Tell Blast Radius who uses the API
 
-1. **In Jira:** Blast Radius, then **Find account IDs** tab. Find yourself and copy your **account ID**.
+1. **In Jira:** open Blast Radius, then the **Find account IDs** tab. Type your name in **Person** and copy the **Account ID** that appears.
 2. Open the **Import / export** tab.
 3. Paste the [sample registry](#sample-registry) from the end of this guide.
 4. Replace these placeholders:
@@ -162,7 +162,7 @@ Within a minute, the pull request shows **Blast Radius: Did not pass**. Click it
 
 ### G. Sign off and pass
 
-1. In Jira, open each team's work item and click **Acknowledge**.
+1. In Jira, open each team's work item (the keys are in the check's report) and click **Acknowledge**.
 2. In Bitbucket, click the **Rerun** button next to Blast Radius.
 
 The check passes.
@@ -173,12 +173,13 @@ The check passes.
 
 | You see | Do this |
 |---|---|
-| Blast Radius isn't under the gear icon, then Apps | Refresh the page and wait a minute. |
+| Blast Radius isn't in the Apps settings menu | Refresh the page and wait a minute. |
 | No **Ask Rovo** button | Your site has no Rovo. Everything else still works. |
 | "Only … can acknowledge", with no name or the wrong name | The account ID in the registry is wrong. Fix it in **Import / export**. |
 | **Check** shows errors | A placeholder like `<your account ID>` is still in the text. |
 | No check on the pull request | Add the check in the repository's **Repository settings** (step C). |
 | "Isn't connected to Jira" | Redo step D. |
+| The check still waits for a team that signed off | Click **Rerun** on the check in Bitbucket. |
 
 ---
 
