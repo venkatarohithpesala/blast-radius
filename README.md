@@ -4,8 +4,6 @@ Know who your API change breaks before you merge, and get their sign-off in Jira
 
 Blast Radius is an app for Jira, Bitbucket and Rovo, built on Atlassian Forge for Atlassian Codegeist 2026.
 
-<img src="docs/brand/blast-radius-icon.png" alt="Blast Radius icon" width="120">
-
 ## Watch the demo
 
 [![Watch the 3.5 minute demo on YouTube](https://img.youtube.com/vi/W-1lKN9PBps/maxresdefault.jpg)](https://youtu.be/W-1lKN9PBps)
