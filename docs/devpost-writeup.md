@@ -158,4 +158,4 @@ Forge (UI Kit, Storage, web and scheduled triggers), Jira REST API, Bitbucket Co
 - Setup guide: [link to the judge guide]
 - Jira app: [JIRA INSTALL LINK]
 - Bitbucket app: [BITBUCKET INSTALL LINK]
-- Video: [YOUTUBE LINK]
+- Video: https://youtu.be/W-1lKN9PBps

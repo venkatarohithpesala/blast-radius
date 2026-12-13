@@ -6,6 +6,12 @@ Blast Radius is an app for Jira, Bitbucket and Rovo, built on Atlassian Forge fo
 
 <img src="docs/brand/blast-radius-icon.png" alt="Blast Radius icon" width="120">
 
+## Watch the demo
+
+[![Watch the 3.5 minute demo on YouTube](https://img.youtube.com/vi/W-1lKN9PBps/maxresdefault.jpg)](https://youtu.be/W-1lKN9PBps)
+
+[Watch the 3.5 minute demo on YouTube](https://youtu.be/W-1lKN9PBps)
+
 ## The problem, in a short story
 
 A company has three teams:
