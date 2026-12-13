@@ -7,8 +7,8 @@
  * this file unit-testable with a fake `request`.
  *
  * Scopes needed (declared in manifest.yml):
- *   read:pullrequest:bitbucket  → getPullRequest
- *   read:repository:bitbucket   → getMergeBase, listChangedFiles, getFileAt,
+ *   read:pullrequest:bitbucket: getPullRequest
+ *   read:repository:bitbucket: getMergeBase, listChangedFiles, getFileAt,
  *                                 and the Code Insights report calls (Bitbucket's
  *                                 API lists this scope for creating reports too)
  */

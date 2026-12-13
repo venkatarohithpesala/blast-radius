@@ -10,13 +10,13 @@ export const REPOSITORY = '{e6c572ff-d533-4e21-a645-1d582cccff70}';
 
 /**
  * @param {Object} options
- * @param {Record<string, Record<string, string>>} options.commits  commit → { path: content }
+ * @param {Record<string, Record<string, string>>} options.commits  commit: { path: content }
  * @param {string} [options.source]       PR branch head commit.
  * @param {string} [options.destination]  Target branch head commit.
  * @param {string} [options.mergeBase]
  * @param {Array<{status: string, old?: string, new?: string}>} [options.diffstat]
  * @param {number} [options.pageSize]     Changed files per diffstat page.
- * @param {Record<string, number>} [options.failures]  path fragment → HTTP status to return.
+ * @param {Record<string, number>} [options.failures]  path fragment: HTTP status to return.
  */
 export function createFakeBitbucket({
   commits,

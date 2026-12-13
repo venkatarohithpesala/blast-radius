@@ -1,6 +1,6 @@
 /**
  * Blast Radius workspace settings page
- * (Bitbucket → Workspace settings → Forge apps → Blast Radius).
+ * (Bitbucket, then Workspace settings, then Forge apps, then Blast Radius).
  *
  * One job: connect this workspace to the Jira site where Blast Radius keeps
  * its registry. The Jira admin creates a connection code; a workspace admin

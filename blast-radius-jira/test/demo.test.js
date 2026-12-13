@@ -1,8 +1,8 @@
 /**
  * The admin page's "Try it" tab: sample data and the demo actions.
  *
- * The demo runs the real engine (contract checker → payload validation →
- * check processor → work item sync) against in-memory storage and a fake Jira,
+ * The demo runs the real engine (contract checker, then payload validation, then 
+ * check processor, then work item sync) against in-memory storage and a fake Jira,
  * so these tests also prove the demo is not a scripted path: every ready-made
  * edit, and free edits, produce their results from the engine.
  */
@@ -137,7 +137,7 @@ describe('sample data', () => {
 });
 
 describe('demo actions', () => {
-  test('the full story: set up → open PR → work items → acknowledge → passed → merge → reset', async () => {
+  test('the full story: set up, then open PR, then work items, then acknowledge, then passed, then merge, then reset', async () => {
     const real = demoRegistry();
     const { demo, stores, kv, jiraSite, advance } = setUpDemo({ registry: real });
 

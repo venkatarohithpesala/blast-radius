@@ -5,11 +5,11 @@
  *
  *   Provider work item  (in the API's provider space, e.g. PAY)
  *     "API change: Simplify refunds: drop reason, require currency (PR #2)"
- *     → which teams are affected, all breaking changes, link to the PR.
+ *     Says which teams are affected, all breaking changes, link to the PR.
  *
  *   Migration work item (one per affected team, in that team's space, e.g. CHK)
  *     "Migrate Checkout for Payments API change (PR #2)"
- *     → exactly what breaks for that team, what to do, how to acknowledge.
+ *     Says exactly what breaks for that team, what to do, how to acknowledge.
  *
  * Descriptions use Atlassian Document Format (ADF), the JSON format Jira's
  * REST API v3 expects for rich text.

@@ -12,7 +12,7 @@ permissions:
         # settings page only accepts codes pointing at this domain.
         - address: '*.webtrigger.atlassian.app'
 modules:
-  # Bitbucket → Workspace settings → Forge apps → Blast Radius: paste the
+  # Bitbucket, then Workspace settings, then Forge apps, then Blast Radius: paste the
   # connection code from the Jira app (src/settings.js, src/frontend/settings.jsx).
   bitbucket:workspaceSettingsMenuPage:
     - key: blast-radius-settings

@@ -9,7 +9,7 @@
 /** The HTTP methods an OpenAPI path item can define, in a stable display order. */
 export const HTTP_METHODS = Object.freeze(['get', 'put', 'post', 'delete', 'options', 'head', 'patch', 'trace']);
 
-/** Stop following chains of $ref → $ref → ... after this many hops. */
+/** Stop following chains of $ref to $ref to ... after this many hops. */
 const MAX_REF_HOPS = 50;
 
 /**

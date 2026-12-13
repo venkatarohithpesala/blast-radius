@@ -6,14 +6,14 @@
  * Example: for
  *
  *   paths:
- *     /refunds/{refundId}:      ← line 162
- *       get:                    ← line 163
+ *     /refunds/{refundId}:   (line 162)
+ *       get:   (line 163)
  *
- * the result has "GET /refunds/{}" → 163 and "* /refunds/{}" → 162 (the path
+ * the result has "GET /refunds/{}" to 163 and "* /refunds/{}" to 162 (the path
  * itself, used when the operation is gone from this version of the file).
  *
  * Keys use the same normalised form as the breaking-change finder: path
- * parameter names are dropped ("{refundId}" → "{}"), so a renamed parameter
+ * parameter names are dropped ("{refundId}" to "{}"), so a renamed parameter
  * still finds its line. JSON files work too (JSON is valid YAML).
  *
  * Never throws: a file it can't read simply has no known lines (the report
@@ -77,7 +77,7 @@ export function lineOfOperation(lines, method, path) {
 }
 
 /**
- * "/refunds/{refundId}" → "/refunds/{}" (same rule as find-breaking-changes.js).
+ * "/refunds/{refundId}" to "/refunds/{}" (same rule as find-breaking-changes.js).
  * @param {string} path
  */
 function operationPath(path) {

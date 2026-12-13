@@ -1,5 +1,5 @@
 /**
- * End-to-end tests for the merge check: event in → { success, message } out.
+ * End-to-end tests for the merge check: event in, { success, message } out.
  * Uses the real logic with a fake Bitbucket and a fake Jira.
  * Run with:  npm test
  */

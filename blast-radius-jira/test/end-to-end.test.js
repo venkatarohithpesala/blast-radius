@@ -1,8 +1,8 @@
 /**
  * End-to-end test across BOTH apps, with no network:
  *
- *   fake Bitbucket API → real Bitbucket merge check → signed request
- *     → real Jira web trigger (in-memory storage) → verdict → message on the PR
+ *   fake Bitbucket API, then real Bitbucket merge check, then signed request
+ *     then real Jira web trigger (in-memory storage), then verdict, then message on the PR
  *
  * This catches the two apps drifting apart (e.g. Bitbucket sending a field
  * the Jira app rejects), which unit tests in each app alone can't.
@@ -102,7 +102,7 @@ function connectApps({ jiraSecret = SECRET } = {}) {
   return { mergeCheck, stores, jiraSite, prReport, pullRequestClosed, closedLog: lines };
 }
 
-describe('Bitbucket app ↔ Jira app', () => {
+describe('Bitbucket app and Jira app', () => {
   test('the demo PR is blocked with the real teams and work items, then passes once both owners acknowledge', async () => {
     const { mergeCheck, stores, jiraSite, prReport } = connectApps();
 
@@ -154,7 +154,7 @@ describe('Bitbucket app ↔ Jira app', () => {
   });
 });
 
-describe('Bitbucket app ↔ Jira app: merged and declined', () => {
+describe('Bitbucket app and Jira app: merged and declined', () => {
   const closedEvent = (eventType, state) => ({
     eventType,
     timestamp: new Date().toISOString(),
@@ -194,7 +194,7 @@ describe('Bitbucket app ↔ Jira app: merged and declined', () => {
   });
 });
 
-describe('Bitbucket app ↔ Jira app: pairing with a connection code', () => {
+describe('Bitbucket app and Jira app: pairing with a connection code', () => {
   const TRIGGER_URL = 'https://0b1c2d3e-0000-4000-8000-000000000001.webtrigger.atlassian.app/public/AbCdEf123';
 
   /**
@@ -254,7 +254,7 @@ describe('Bitbucket app ↔ Jira app: pairing with a connection code', () => {
     return { connection, settings, mergeCheck, urlsCalled, jiraSite };
   }
 
-  test('Jira code → pasted in Bitbucket → tested → saved → the PR check uses it', async () => {
+  test('Jira code, then pasted in Bitbucket, then tested, then saved, then the PR check uses it', async () => {
     const { connection, settings, mergeCheck, urlsCalled, jiraSite } = pairApps();
 
     // Before pairing: the breaking PR fails with a "connect me" message.

@@ -2,13 +2,13 @@
 /**
  * Deciding the merge check result from a PR record.
  *
- *   blocked → at least one affected team hasn't acknowledged its current changes
+ *   blocked: at least one affected team hasn't acknowledged its current changes
  *             (or the change set was too large to analyse safely);
- *   passed  → no registered team is affected, or every affected team acknowledged.
+ *   passed: no registered team is affected, or every affected team acknowledged.
  *
  * The reply shape `{ verdict, message, affectedTeams, teams, providerWorkItem }`
  * is what the Bitbucket app expects (blast-radius-bitbucket/src/jira/jira-client.js
- * → parseVerdict). `teams` and `providerWorkItem` feed the PR report in Bitbucket;
+ * parseVerdict). `teams` and `providerWorkItem` feed the PR report in Bitbucket;
  * older Bitbucket versions simply ignore them.
  */
 import { isAcknowledged } from './pr-record.js';

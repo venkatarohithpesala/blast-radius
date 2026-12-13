@@ -362,7 +362,7 @@ function fieldLabel(where, field) {
 }
 
 /**
- * Build a readable field path: "data" + "[]" → "data[]", "data[]" + "reason" → "data[].reason".
+ * Build a readable field path: "data" + "[]" to "data[]", "data[]" + "reason" to "data[].reason".
  * @param {string | undefined} parent
  * @param {string} child
  */

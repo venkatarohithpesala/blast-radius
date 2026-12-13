@@ -1,7 +1,7 @@
 modules:
   # Blast Radius panel on work items (right-hand side of the work item view).
   # Shown only on work items Blast Radius created: they carry the issue
-  # property "blast-radius" (see src/work-items/sync-work-items.js → ISSUE_PROPERTY).
+  # property "blast-radius" (see src/work-items/sync-work-items.js, ISSUE_PROPERTY).
   jira:issueContext:
     - key: blast-radius-panel
       resource: panel
@@ -20,7 +20,7 @@ modules:
   # Makes the "ref" field of the hidden "blast-radius" issue property searchable
   # (JQL: issue.property[blast-radius].ref = "..."). Blast Radius finds its own
   # work items by it, so a retried check never creates a duplicate, without a
-  # visible technical label (src/work-items/content.js → workItemRef).
+  # visible technical label (src/work-items/content.js, workItemRef).
   jira:entityProperty:
     - key: blast-radius-work-item-ref
       entityType: issue
@@ -28,7 +28,7 @@ modules:
       values:
         - path: ref
           type: string
-  # Jira settings → Apps → Blast Radius. Only Jira administrators can open it.
+  # Jira settings, then Apps, then Blast Radius. Only Jira administrators can open it.
   jira:adminPage:
     - key: blast-radius-admin
       resource: admin
@@ -36,7 +36,7 @@ modules:
         function: admin-resolver
       render: native
       title: Blast Radius
-  # The dashboard: Jira → Apps → Blast Radius. Read-only (src/dashboard.js):
+  # The dashboard: Jira, then Apps, then Blast Radius. Read-only (src/dashboard.js):
   # blocked pull requests, who is waiting, the dependency map, recent activity.
   jira:globalPage:
     - key: blast-radius-dashboard
@@ -46,7 +46,7 @@ modules:
       render: native
       title: Blast Radius
   # ── Rovo + MCP ─────────────────────────────────────────────────────────
-  # Five read-only actions (src/rovo.js → src/rovo/actions.js). The same
+  # Five read-only actions (src/rovo.js, src/rovo/actions.js). The same
   # actions power the Rovo agent below AND the MCP server (rovo:mcp), so
   # people in Rovo chat and coding agents (Claude Code, Cursor) get the same answers.
   # A sixth, acknowledge-change, changes data and is for the Rovo agent only:
@@ -240,17 +240,17 @@ resources:
     path: src/frontend/panel.jsx
   - key: dashboard
     path: src/frontend/dashboard.jsx
-  # The Rovo agent's instructions (rovo:agent → prompt).
+  # The Rovo agent's instructions (rovo:agent: prompt).
   - key: agent-prompts
     path: prompts
 permissions:
   scopes:
     # Forge key-value storage: the consumer registry and per-PR records.
     - storage:app
-    # Look up work items (a key in the PR title, our labels) — src/jira/jira-api.js.
+    # Look up work items (a key in the PR title, our labels), src/jira/jira-api.js.
     - read:jira-work
     # Create work items, link them, tag them, comment on acknowledgement and
-    # post daily reminders — src/jira/jira-api.js.
+    # post daily reminders, src/jira/jira-api.js.
     - write:jira-work
 app:
   # Required for apps with rovo:mcp / rovo:skill (enforced from 5 Jan 2027).

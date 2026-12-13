@@ -23,7 +23,7 @@
  *     Jira outage can never make a breaking PR pass.
  *
  * No duplicates: each work item carries an id unique to (PR, team), in its
- * hidden tag (content.js → workItemRef). Before creating, we search for that
+ * hidden tag (content.js, workItemRef). Before creating, we search for that
  * id, which covers retries and checks whose
  * record save failed after the work item was created.
  *

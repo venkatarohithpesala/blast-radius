@@ -1,14 +1,14 @@
 // @ts-check
 /**
- * What the Blast Radius workspace settings page can do (Bitbucket → Workspace
- * settings → Forge apps → Blast Radius). Wired to Forge in src/settings.js.
+ * What the Blast Radius workspace settings page can do (Bitbucket, then Workspace
+ * settings, then Forge apps, then Blast Radius). Wired to Forge in src/settings.js.
  *
- *   load        – is this workspace connected to Jira, and since when?
- *   save        – read a pasted connection code, TEST it against Jira, and only
+ *   load: is this workspace connected to Jira, and since when?
+ *   save: read a pasted connection code, TEST it against Jira, and only
  *                 then save it. A code that doesn't work is never saved, so a
  *                 typo can't silently break every pull request check.
- *   test        – test the saved connection again.
- *   disconnect  – forget the connection (checks then say "not connected").
+ *   test: test the saved connection again.
+ *   disconnect: forget the connection (checks then say "not connected").
  *
  * Answers are plain objects the page shows as is; they never contain the
  * secret or the web trigger URL (both stay on the server).

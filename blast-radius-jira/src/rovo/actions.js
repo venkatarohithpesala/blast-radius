@@ -7,7 +7,7 @@
  * client) turns into a natural-language answer.
  *
  * Five are read-only (actionVerb GET) and are also the app's MCP tools
- * (`rovo:mcp` → tools): they never change Jira or storage.
+ * (`rovo:mcp`: tools): they never change Jira or storage.
  *
  * One changes something: acknowledgeChange (actionVerb UPDATE). It is offered
  * to the Rovo agent only, NOT to MCP clients: a person acknowledges for their

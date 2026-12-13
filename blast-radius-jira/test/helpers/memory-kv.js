@@ -4,7 +4,7 @@
  * catch code that accidentally mutates what it read.
  *
  * query() supports what @forge/kvs supports: one `where('key', beginsWith(...))`,
- * limit (max 100), cursor, getMany — results in key order, like the real store.
+ * limit (max 100), cursor, getMany, results in key order, like the real store.
  */
 export function createMemoryKv(initial = {}) {
   const data = new Map(Object.entries(initial).map(([key, value]) => [key, structuredClone(value)]));

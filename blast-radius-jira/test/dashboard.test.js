@@ -1,5 +1,5 @@
 /**
- * Tests for the dashboard data (Jira → Apps → Blast Radius): tiles, the pull
+ * Tests for the dashboard data (Jira, then Apps, then Blast Radius): tiles, the pull
  * request list, who is waiting, the dependency map and the activity feed.
  */
 import { test, describe } from 'node:test';

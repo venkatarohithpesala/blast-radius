@@ -1,6 +1,6 @@
 /**
  * Tests for step 3d: the Blast Radius panel on work items (view + Acknowledge),
- * and the web trigger saving the work item → PR links the panel relies on.
+ * and the web trigger saving the work item to PR links the panel relies on.
  */
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';

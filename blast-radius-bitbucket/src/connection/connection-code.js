@@ -1,7 +1,7 @@
 // @ts-check
 /**
  * Reading the "connection code" a Jira admin copies from the Blast Radius
- * admin page (Jira settings → Apps → Blast Radius → Bitbucket connection).
+ * admin page (Jira settings, then Apps, then Blast Radius, then Bitbucket connection).
  *
  * Why a code: each Jira site that installs Blast Radius has its own web
  * trigger address, and gets its own random signing secret. The code carries

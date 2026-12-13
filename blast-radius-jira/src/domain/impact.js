@@ -1,6 +1,6 @@
 // @ts-check
 /**
- * The impact engine: breaking changes × registry → affected teams.
+ * The impact engine: from breaking changes and the registry, find the affected teams.
  *
  * A breaking change affects a consumer team when:
  *   1. it is in a contract file that the registry knows as an API

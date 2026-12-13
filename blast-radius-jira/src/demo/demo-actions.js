@@ -2,18 +2,18 @@
 /**
  * The admin page's "Try it" tab: see Blast Radius work without Bitbucket.
  *
- *   1. setUp      – add a sample API and two sample teams to the registry, in a
+ *   1. setUp: add a sample API and two sample teams to the registry, in a
  *                   space the admin picks; the admin owns both teams.
- *   2. preview    – edit the sample contract and see what breaks, for whom.
- *   3. openPullRequest – a "sample pull request" with that edit. It runs the
+ *   2. preview: edit the sample contract and see what breaks, for whom.
+ *   3. openPullRequest: a "sample pull request" with that edit. It runs the
  *                   SAME code a real Bitbucket pull request runs:
  *                     contract checker (contract/find-breaking-changes.js)
- *                     → payload validation (domain/payload.js)
- *                     → check processor (checks/check-processor.js): affected
+ *                     then payload validation (domain/payload.js)
+ *                     then check processor (checks/check-processor.js): affected
  *                       teams, PR record, real Jira work items, verdict.
  *   4. (the admin acknowledges in the work item panel or in Rovo, as usual)
- *   5. closePullRequest – merge or decline it, like Bitbucket would report.
- *   6. reset      – remove the sample from the registry and forget its pull
+ *   5. closePullRequest: merge or decline it, like Bitbucket would report.
+ *   6. reset: remove the sample from the registry and forget its pull
  *                   requests. Work items already created stay in Jira (the app
  *                   never deletes people's work items); their panel goes quiet.
  *                   Sample PR numbers keep counting up after a reset, so a new

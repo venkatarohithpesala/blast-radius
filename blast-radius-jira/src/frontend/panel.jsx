@@ -110,7 +110,7 @@ const App = () => {
 
 /**
  * "vr-codegeist/payments-api · PR #2: Simplify refunds…" as a link.
- * Sample pull requests (admin page → Try it) have no Bitbucket page: plain text.
+ * Sample pull requests (admin page, Try it tab) have no Bitbucket page: plain text.
  */
 const PullRequestLine = ({ view }) => (
   <Stack space="space.050">

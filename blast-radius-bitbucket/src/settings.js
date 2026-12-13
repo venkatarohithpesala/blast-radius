@@ -1,6 +1,6 @@
 /**
  * Forge resolvers for the Blast Radius workspace settings page
- * (manifest: bitbucket:workspaceSettingsMenuPage → function settings-resolver → settings.handler).
+ * (manifest: bitbucket:workspaceSettingsMenuPage, then function settings-resolver, then settings.handler).
  *
  * Bitbucket shows workspace settings only to workspace admins. As an extra
  * guard, every resolver checks it was called from this page. All logic lives

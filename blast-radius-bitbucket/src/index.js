@@ -1,7 +1,7 @@
 /**
  * Forge entry points (manifest: function handlers):
- *   index.run                  – the Blast Radius merge check
- *   index.onPullRequestClosed  – a pull request was merged or declined
+ *   index.run: the Blast Radius merge check
+ *   index.onPullRequestClosed: a pull request was merged or declined
  * (The workspace settings page has its own entry point: src/settings.js.)
  *
  * This file only connects real Forge services to the tested logic in

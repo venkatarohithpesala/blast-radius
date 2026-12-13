@@ -1,39 +1,38 @@
-# Forge Hello World
+# Blast Radius for Jira
 
-This project contains a Forge app written in Javascript that displays `Hello World!` in a Jira issue panel. 
+This is the Jira half of Blast Radius. For what the product does and how to try it, start with the [main README](../README.md) and the [judge guide](../docs/judge-guide.md).
 
-See [developer.atlassian.com/platform/forge/](https://developer.atlassian.com/platform/forge) for documentation and tutorials explaining Forge.
+## What this app does
 
-## Requirements
+- **Receives checks from Bitbucket** through a web trigger. Each message is signed, and anything unsigned, old or malformed is rejected.
+- **Decides the result.** It matches the breaking changes against the team registry and says whether the pull request is blocked or can pass.
+- **Creates and links work items**, one per affected team plus one for the API owner, and assigns them to the team owners.
+- **Shows the Acknowledge panel** on those work items. Only a team's registered owner can acknowledge.
+- **Shows the dashboard** (Apps, then Blast Radius): blocked pull requests, waiting teams, a dependency map and an activity log.
+- **Admin pages** (Settings, then Apps, then Blast Radius): Try it, the team registry, and the connection to Bitbucket.
+- **Sends reminders** once a day, at most three per change.
+- **Powers the Rovo agent and the MCP tools.** Five read-only actions are shared by both. A sixth, acknowledge, is for the Rovo agent only, so coding agents can never sign off for a team.
 
-See [Set up Forge](https://developer.atlassian.com/platform/forge/set-up-forge/) for instructions to get set up.
+## Where things are
 
-## Quick start
+| Path | What it is |
+|---|---|
+| `manifest.yml` | The Forge modules, functions and permissions |
+| `src/webtrigger/`, `src/checks/` | Receiving and processing checks from Bitbucket |
+| `src/contract/` | Comparing two versions of an OpenAPI file |
+| `src/domain/` | The rules: registry, impact, verdict, pull request records |
+| `src/work-items/`, `src/jira/` | Creating, updating and finding Jira work items |
+| `src/panel/`, `src/dashboard/`, `src/registry-admin/`, `src/demo/` | Server code for the panel, dashboard, registry page and Try it |
+| `src/frontend/` | The screens (Forge UI Kit) |
+| `src/reminders/` | The daily reminders |
+| `src/rovo/`, `prompts/`, `skills/` | The Rovo actions, the agent's instructions and the skill for coding agents |
+| `test/` | 269 automated tests |
 
-- Modify your app frontend by editing the `src/frontend/index.jsx` file.
+## Commands
 
-- Modify your app backend by editing the `src/resolvers/index.js` file to define resolver functions. See [Forge resolvers](https://developer.atlassian.com/platform/forge/runtime-reference/custom-ui-resolver/) for documentation on resolver functions.
-
-- Build and deploy your app by running:
 ```
-forge deploy
+npm install
+npm test             # all tests
+npm run check        # lint, type check and tests
+forge deploy         # deploy (development environment by default)
 ```
-
-- Install your app in an Atlassian site by running:
-```
-forge install
-```
-
-- Develop your app by running `forge tunnel` to proxy invocations locally:
-```
-forge tunnel
-```
-
-### Notes
-- Use the `forge deploy` command when you want to persist code changes.
-- Use the `forge install` command when you want to install the app on a new site.
-- Once the app is installed on a site, the site picks up the new app changes you deploy without needing to rerun the install command.
-
-## Support
-
-See [Get help](https://developer.atlassian.com/platform/forge/get-help/) for how to get help and provide feedback.

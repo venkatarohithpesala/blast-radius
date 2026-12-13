@@ -23,7 +23,7 @@
 /** Bitbucket UUIDs are written in braces: "{xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx}". */
 const BRACED_UUID = /^\{[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\}$/i;
 
-/** Event name → what happened to the pull request. */
+/** Event name: what happened to the pull request. */
 export const CLOSED_EVENTS = Object.freeze({
   'avi:bitbucket:fulfilled:pullrequest': 'merged',
   'avi:bitbucket:rejected:pullrequest': 'declined',

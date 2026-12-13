@@ -8,8 +8,8 @@
  * unit tested with fake replies.
  *
  * Scopes needed (declared in manifest.yml):
- *   read:jira-work   → getIssue, findWorkItemByRef, listProjects
- *   write:jira-work  → getIssueTypeId (create metadata), createIssue, linkIssues, setIssueProperty, addComment
+ *   read:jira-work: getIssue, findWorkItemByRef, listProjects
+ *   write:jira-work: getIssueTypeId (create metadata), createIssue, linkIssues, setIssueProperty, addComment
  *
  * Every value put into a path is checked and URL-encoded here, which is why
  * src/ingest.js may wrap paths with assumeTrustedRoute.

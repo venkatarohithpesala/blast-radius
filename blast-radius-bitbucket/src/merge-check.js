@@ -1,6 +1,6 @@
 // @ts-check
 /**
- * The merge check itself: event in → { success, message } out.
+ * The merge check itself: event in, { success, message } out.
  *
  * All outside services (Bitbucket, Jira, config, logging) are passed in, so
  * the whole flow is unit tested with fakes. src/index.js wires in the real

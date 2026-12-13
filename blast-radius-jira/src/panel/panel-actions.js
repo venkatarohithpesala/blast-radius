@@ -10,7 +10,7 @@
  * Security: the work item id and the user's account id come from the Forge
  * context (set by Atlassian, not by the browser), never from the request
  * payload. Only the owner registered for the team can acknowledge
- * (domain/pr-record.js → acknowledge).
+ * (domain/pr-record.js, acknowledge).
  *
  * src/panel.js exposes these as Forge resolvers. Pure logic + storage; unit tested.
  */

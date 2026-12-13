@@ -331,7 +331,7 @@ function readText(value, where, errors, maxLength = LIMITS.textLength) {
 }
 
 /**
- * "Ledger Team" → "ledger-team"
+ * "Ledger Team" to "ledger-team"
  * @param {string} text
  */
 function slugify(text) {

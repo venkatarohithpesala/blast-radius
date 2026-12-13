@@ -2,7 +2,7 @@
 /**
  * Daily reminders for teams that still have to acknowledge a breaking change.
  *
- * Once a day (manifest: scheduledTrigger → src/reminders.js) Blast Radius
+ * Once a day (manifest: scheduledTrigger: src/reminders.js) Blast Radius
  * looks at every PR record. For each team that is still blocking a pull
  * request, it adds a comment to the team's migration work item that
  * @mentions the team owner, so Jira notifies them.

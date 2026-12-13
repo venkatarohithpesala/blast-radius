@@ -1,13 +1,13 @@
 /**
- * Blast Radius dashboard (Jira → Apps → Blast Radius; manifest: jira:globalPage).
+ * Blast Radius dashboard (Jira, then Apps, then Blast Radius; manifest: jira:globalPage).
  *
- *   Tiles            – blocked pull requests, waiting acknowledgements, breaking
+ *   Tiles: blocked pull requests, waiting acknowledgements, breaking
  *                      changes caught, teams and APIs.
- *   Pull requests    – every checked PR: its teams (acknowledged or waiting) and status.
- *   Waiting on teams – who is holding up which PR, for how long, reminders sent.
- *   Dependency map   – per API: which team uses which operation; operations an
+ *   Pull requests: every checked PR: its teams (acknowledged or waiting) and status.
+ *   Waiting on teams: who is holding up which PR, for how long, reminders sent.
+ *   Dependency map: per API: which team uses which operation; operations an
  *                      open PR breaks are marked.
- *   Activity         – what happened recently, newest first.
+ *   Activity: what happened recently, newest first.
  *
  * Only UI Kit components from @forge/react are used. All data comes from the
  * read-only resolver in src/dashboard.js (built by src/dashboard/build-dashboard.js).
@@ -48,7 +48,7 @@ const ROWS_PER_PAGE = 10;
 /** The dependency grid shows one column per team up to this many; beyond it, a list. */
 const MAX_TEAM_COLUMNS = 8;
 
-/** Status of a pull request → lozenge. Status colours always come with a text label. */
+/** Status of a pull request: lozenge. Status colours always come with a text label. */
 const PR_STATUS = {
   blocked: { appearance: 'removed', label: 'Blocked' },
   ready: { appearance: 'success', label: 'Ready to merge' },
@@ -58,7 +58,7 @@ const PR_STATUS = {
   inactive: { appearance: 'default', label: 'Inactive (14+ days)' },
 };
 
-/** Activity events → lozenge. */
+/** Activity events: lozenge. */
 const EVENTS = {
   pr_checked: { appearance: 'default', label: 'Checked' },
   team_affected: { appearance: 'moved', label: 'Team affected' },
@@ -535,7 +535,7 @@ const Activity = ({ rows, truncated, now }) => {
 
 /**
  * "#3 Require customerId…" linking to Bitbucket, with the repository below.
- * Sample pull requests (admin page → Try it) have no Bitbucket page: plain text.
+ * Sample pull requests (admin page, Try it tab) have no Bitbucket page: plain text.
  */
 const PullRequestLink = ({ pullRequest }) => (
   <Stack space="space.0">

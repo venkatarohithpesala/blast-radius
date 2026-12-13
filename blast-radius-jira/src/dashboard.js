@@ -1,6 +1,6 @@
 /**
  * Forge resolver for the Blast Radius dashboard page
- * (manifest: jira:globalPage blast-radius-dashboard → function dashboard-resolver → dashboard.handler).
+ * (manifest: jira:globalPage blast-radius-dashboard, then function dashboard-resolver, then dashboard.handler).
  *
  * Read-only: it never changes Jira or storage. Every signed-in Jira user who
  * can open the app's page may see it (the same facts the Rovo agent answers

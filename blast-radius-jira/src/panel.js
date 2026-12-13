@@ -2,8 +2,8 @@
  * Forge entry points for the Blast Radius panel on work items
  * (manifest: jira:issueContext "blast-radius-panel").
  *
- *   handler  → resolvers the panel calls: getPanel, acknowledge
- *   status   → the short status shown while the panel is collapsed (dynamicProperties)
+ *   handler: resolvers the panel calls: getPanel, acknowledge
+ *   status: the short status shown while the panel is collapsed (dynamicProperties)
  *
  * All logic lives in ./panel/panel-actions.js (unit tested). Who and which
  * work item always come from the Forge context, never from the payload.

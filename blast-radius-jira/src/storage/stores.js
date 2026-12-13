@@ -3,17 +3,17 @@
  * Reading and writing Blast Radius data in Forge Key-Value Storage.
  *
  * Keys:
- *   registry                    → the consumer registry (one document)
- *   pr:<repoUuid>:<prId>        → one PR record (see domain/pr-record.js)
- *   issue:<jiraIssueId>         → which PR record (and team) a work item belongs to,
+ *   registry: the consumer registry (one document)
+ *   pr:<repoUuid>:<prId>: one PR record (see domain/pr-record.js)
+ *   issue:<jiraIssueId>: which PR record (and team) a work item belongs to,
  *                                 so the work item panel can find its data
  *   reminder:<repoUuid>:<prId>:<teamId>
- *                               → how many reminders a team got for its current
+ *                               How many reminders a team got for its current
  *                                 changes (see reminders/reminders.js). Kept apart
  *                                 from the PR record, so the daily reminder job
  *                                 never rewrites a record (and can never undo an
  *                                 acknowledgement saved at the same moment).
- *   sample:last-pull-request    → the highest sample PR number ever used by the
+ *   sample:last-pull-request: the highest sample PR number ever used by the
  *                                 admin page's "Try it" tab. Kept on reset, so a
  *                                 number is never reused (see demo/demo-actions.js).
  *

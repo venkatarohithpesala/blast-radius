@@ -7,9 +7,9 @@
  * ("annotation") is also shown on its line of the changed file in the diff.
  *
  * For Blast Radius:
- *   report     → "4 breaking API changes affect Checkout and Ledger…", with
+ *   report: "4 breaking API changes affect Checkout and Ledger…", with
  *                 counts, teams, who still has to acknowledge, work items.
- *   annotation → one per breaking change, on the line of the operation in
+ *   annotation: one per breaking change, on the line of the operation in
  *                 openapi.yaml: what changed, and which teams it breaks.
  *
  * This file only builds the data (pure, unit tested); publish-report.js sends it.

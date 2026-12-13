@@ -25,7 +25,7 @@ const T2 = new Date('2026-12-04T11:00:00Z');
 const T3 = new Date('2026-12-04T12:00:00Z');
 
 /**
- * Run one "PR checked" step: validate payload → impact → reconcile.
+ * Run one "PR checked" step: validate payload, then impact, then reconcile.
  * @param {object | null} existing
  * @param {object} payloadOverrides
  * @param {Date} now
@@ -166,7 +166,7 @@ describe('acknowledge', () => {
 const core = ({ verdict, message, affectedTeams }) => ({ verdict, message, affectedTeams });
 
 describe('buildVerdict', () => {
-  test('the full demo journey: blocked → blocked → passed', () => {
+  test('the full demo journey: blocked, then blocked, then passed', () => {
     let record = withIssues(check(null, {}, T1));
     assert.deepEqual(buildVerdict(record), {
       verdict: 'blocked',
@@ -262,7 +262,7 @@ describe('acknowledgements survive rewording, not real changes', () => {
     assert.ok(record.history.some((h) => h.event === 'acknowledgement_reset'));
   });
 
-  test('upgrade: acknowledged before subjects existed, same changes arrive with subjects → kept once', () => {
+  test('upgrade: acknowledged before subjects existed, same changes arrive with subjects: kept once', () => {
     let record = check(null, {}, T1); // older Bitbucket app: no subjects
     record = acknowledge(record, 'checkout', CHECKOUT_OWNER, T2).record;
     record = check(record, { breakingChanges: reword(withSubjects()) }, T3);

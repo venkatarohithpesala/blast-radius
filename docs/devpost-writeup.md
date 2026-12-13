@@ -132,7 +132,7 @@ The **Blast Radius agent** (`rovo:agent`) has 6 actions: the 5 read-only ones ab
 
 ## Accomplishments we're proud of
 
-- The full loop works end to end in production: pull request → affected teams → Jira work → sign-off → merge.
+- The full loop works end to end in production: pull request, then affected teams, then Jira work, then sign-off, then merge.
 - A judge can see it all in 5 minutes without Bitbucket, using the real engine.
 - People in Jira, people in Rovo and coding agents over MCP all get the same answer from one source of truth.
 

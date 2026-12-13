@@ -122,9 +122,9 @@ export function createCheckProcessor({ stores, now, logger, syncWorkItems = null
 
   /**
    * Best effort: the record is already saved, so a failed comment is only logged.
-   *   merged early → a warning on each team that had not acknowledged;
-   *   declined     → "nothing to migrate" on each affected team's work item;
-   *   always       → the outcome on the provider work item.
+   *   merged early: a warning on each team that had not acknowledged;
+   *   declined: "nothing to migrate" on each affected team's work item;
+   *   always: the outcome on the provider work item.
    * @param {PrRecord} record
    * @param {import('../domain/pr-record.js').TeamState[]} unacknowledged
    */

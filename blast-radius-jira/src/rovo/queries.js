@@ -5,7 +5,7 @@
  *
  *   whoConsumes              "Who uses POST /refunds?"
  *   impactOfChange           "What breaks if we change these operations?"
- *   checkContractChange      "Here is the spec before and after my edit — what breaks, for whom?"
+ *   checkContractChange      "Here is the spec before and after my edit, what breaks, for whom?"
  *   draftMigrationNote       "Draft a migration note for Ledger"
  *   pendingAcknowledgements  "What do I need to acknowledge?"
  *
@@ -357,7 +357,7 @@ export function draftMigrationNote(registry, records, { team, pullRequestId }) {
     '- Update your integration for the changes above (for removed fields, stop reading them; for newly required fields, start sending them).',
     acknowledgeStep,
     '',
-    // Sample pull requests (admin page → Try it) have no Bitbucket page.
+    // Sample pull requests (admin page, Try it tab) have no Bitbucket page.
     pr.url ? `Pull request: ${pr.url}` : `Pull request: ${record.repositoryName} PR #${pr.id} (a sample pull request from the Blast Radius Try it tab)`,
     ...(record.providerIssueKey ? [`Provider work item: ${record.providerIssueKey}`] : []),
   ].join('\n');

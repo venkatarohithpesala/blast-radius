@@ -46,7 +46,7 @@ export function toOperation(method, path) {
 
 /**
  * A comparison key: upper-case method, path parameters blanked out and no
- * trailing slash. "get /refunds/{id}/" and "GET /refunds/{refundId}" → "GET /refunds/{}".
+ * trailing slash. "get /refunds/{id}/" and "GET /refunds/{refundId}" to "GET /refunds/{}".
  *
  * @param {Operation} operation
  */

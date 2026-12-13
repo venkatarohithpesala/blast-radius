@@ -1,14 +1,14 @@
 /**
- * Blast Radius admin page (Jira settings → Apps → Blast Radius).
+ * Blast Radius admin page (Jira settings, then Apps, then Blast Radius).
  *
  * Five tabs:
- *   1. Try it        – see Blast Radius work in a few minutes with sample data, no
+ *   1. Try it: see Blast Radius work in a few minutes with sample data, no
  *                      Bitbucket needed (src/demo/demo-actions.js). It runs the same
  *                      engine as real pull requests and creates real work items.
- *   2. Bitbucket connection – create the code that pairs a Bitbucket workspace with this site.
- *   3. Registry      – what Blast Radius currently knows: APIs and the teams that use them.
- *   4. Import/export – edit the registry as YAML: Check (validate, preview) then Save.
- *   5. Account IDs   – pick a person to get the account ID the registry needs for "owner".
+ *   2. Bitbucket connection: create the code that pairs a Bitbucket workspace with this site.
+ *   3. Registry: what Blast Radius currently knows: APIs and the teams that use them.
+ *   4. Import/export: edit the registry as YAML: Check (validate, preview) then Save.
+ *   5. Account IDs: pick a person to get the account ID the registry needs for "owner".
  *
  * Only UI Kit components from @forge/react are used (no HTML elements), so the
  * page follows Atlassian's design system, light/dark themes and accessibility.

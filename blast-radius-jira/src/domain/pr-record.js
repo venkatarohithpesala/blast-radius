@@ -44,7 +44,7 @@ export const MAX_HISTORY = 50;
  * @property {string} project       Jira space key for the migration work item.
  * @property {string} owner         Jira account ID allowed to acknowledge.
  * @property {IncomingBreakingChange[]} changes
- * @property {string} fingerprint   Hash of `changes`; changes → acknowledgement must be renewed.
+ * @property {string} fingerprint   Hash of `changes`; if it changes, the acknowledgement must be renewed.
  * @property {boolean} active       false once the PR no longer affects this team.
  * @property {string | null} issueKey
  * @property {string | null} [issueId]   Permanent Jira id of the work item (records before 5 Dec lack it).
@@ -86,7 +86,7 @@ export const MAX_HISTORY = 50;
 
 /**
  * Whether the pull request is still open. Bitbucket tells us when it is
- * merged or declined (blast-radius-bitbucket → pull-request-closed.js).
+ * merged or declined (blast-radius-bitbucket: pull-request-closed.js).
  * @typedef {'open' | 'merged' | 'declined'} PullRequestState
  */
 

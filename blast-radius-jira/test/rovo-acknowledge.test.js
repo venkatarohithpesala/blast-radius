@@ -27,7 +27,7 @@ const as = (accountId, inputs = {}) => [{ ...inputs, context: { accountId } }, {
 
 /**
  * Storage with the demo PR #2 and its work items PAY-1, CHK-1, LED-1 (ids
- * 10001–10003 in the fake Jira), linked like the web trigger links them.
+ * 10001 to 10003 in the fake Jira), linked like the web trigger links them.
  * @param {{ withIds?: boolean }} [options]  false = a record saved before ids were stored.
  */
 async function setup({ withIds = true } = {}) {

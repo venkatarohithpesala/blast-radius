@@ -14,7 +14,7 @@
  *   - oneOf / anyOf / not are not compared.
  *   - Only local $refs ("#/components/...") are followed, not other files.
  *   - Response headers and error responses (4xx/5xx/default) are not compared.
- * Renaming a path parameter ({id} → {paymentId}) is deliberately NOT reported,
+ * Renaming a path parameter ({id} to {paymentId}) is deliberately NOT reported,
  * because the URL clients call doesn't change.
  *
  * This module is pure: no I/O, no Forge. It is fully unit tested.
@@ -238,7 +238,7 @@ function compareResponses(context, beforeResponses, afterResponses) {
 // ---------------------------------------------------------------------------
 
 /**
- * "/refunds/{refundId}" → "/refunds/{}" so renamed path parameters still match.
+ * "/refunds/{refundId}" to "/refunds/{}" so renamed path parameters still match.
  * @param {string} path
  */
 function normalisePath(path) {

@@ -11,21 +11,21 @@
 
 ---
 
-## Scene 1: the problem (0:00–0:20)
+## Scene 1: the problem (0:00 to 0:20)
 
 **Screen:** a title card on a dark background: **"One API change. Three teams. Who knew?"** Then a simple drawing: one box, "Payments API", with arrows to "Checkout" and "Ledger".
 
 **Voice:**
 > When one team changes an API, other teams' code can break. The pull request looks harmless. The tests pass. And the teams that depended on it find out in production.
 
-## Scene 2: what Blast Radius does (0:20–0:35)
+## Scene 2: what Blast Radius does (0:20 to 0:35)
 
 **Screen:** title card: **Blast Radius**, the app icon, and the tagline "Know who your API change breaks before you merge."
 
 **Voice:**
 > Blast Radius fixes that inside Bitbucket and Jira. It finds which teams a breaking change affects, creates their work in Jira, and holds the pull request until they sign off.
 
-## Scene 3: a breaking pull request (0:35–1:05)
+## Scene 3: a breaking pull request (0:35 to 1:05)
 
 **Screen:**
 1. Bitbucket: the pull request "Stop returning refund currency", **Files changed** tab, showing the two deleted `currency` lines in `Refund`.
@@ -37,7 +37,7 @@
 **Voice:**
 > Here, the payments team removes a field from refunds. Blast Radius compares the API contract before and after, finds three breaking changes, and checks who actually uses them. Two teams are affected: Checkout and Ledger. So the check fails, and the report shows exactly what breaks, and for whom.
 
-## Scene 4: the team's work item (1:05–1:35)
+## Scene 4: the team's work item (1:05 to 1:35)
 
 **Screen:**
 1. Jira: open the **Checkout** work item that Blast Radius created.
@@ -49,17 +49,17 @@
 **Voice:**
 > Each affected team gets a work item in its own Jira space, assigned to its owner. It says exactly what breaks for that team. When the team has a plan, the owner clicks Acknowledge. Only the registered owner can do this.
 
-## Scene 5: Rovo (1:35–1:55)
+## Scene 5: Rovo (1:35 to 1:55)
 
 **Screen:**
-1. **Ask Rovo** → **Blast Radius** agent.
-2. Type: `What do I need to acknowledge?` → the answer lists Ledger.
-3. Type: `Acknowledge` and the Ledger key → "Done".
+1. **Ask Rovo**, then **Blast Radius** agent.
+2. Type: `What do I need to acknowledge?` The answer lists Ledger.
+3. Type: `Acknowledge` and the Ledger key. Rovo replies "Done".
 
 **Voice:**
 > Owners can also ask Rovo. The Blast Radius agent knows what's waiting for you, and you can acknowledge right in the chat, with the same rules as the panel.
 
-## Scene 6: the check passes (1:55–2:15)
+## Scene 6: the check passes (1:55 to 2:15)
 
 **Screen:**
 1. Bitbucket: click **Rerun** on the check.
@@ -71,17 +71,17 @@
 **Voice:**
 > Back in Bitbucket, both teams have signed off, so the check passes and the change can merge. On Bitbucket Premium, the check can be required, so nobody merges before every team is ready.
 
-## Scene 7: the dashboard (2:15–2:40)
+## Scene 7: the dashboard (2:15 to 2:40)
 
 **Screen:**
-1. Jira → **Apps → Blast Radius**: the number tiles.
+1. Jira, then **Apps, then Blast Radius**: the number tiles.
 2. Click **Dependency map**: which teams use which API.
 3. Click **Activity**: the timeline of this pull request.
 
 **Voice:**
 > Leads get the full picture: pull requests that are blocked, teams still waiting, and a map of who depends on which API. Teams that are slow to sign off get a daily reminder, without spam.
 
-## Scene 8: coding agents over MCP (2:40–3:10)
+## Scene 8: coding agents over MCP (2:40 to 3:10)
 
 **Screen:** a terminal or editor with `openapi.yaml` open, **no product logos or splash screens visible**.
 1. Ask: `I want to remove currency from Refund. What breaks?`
@@ -92,10 +92,10 @@
 **Voice:**
 > And it works before the pull request even exists. Blast Radius offers its knowledge as MCP tools, so a coding agent can ask what a change would break while you edit the contract. Agents can ask, but only people can sign off.
 
-## Scene 9: for judges, and the close (3:10–3:30)
+## Scene 9: for judges, and the close (3:10 to 3:30)
 
 **Screen:**
-1. Jira admin → Blast Radius → **Try it** tab (crop out any DEV label).
+1. Jira admin, then Blast Radius, then **Try it** tab (crop out any DEV label).
 2. End card: **Blast Radius**, the tagline, and "Built on Forge, with Jira, Bitbucket and Rovo".
 
 **Voice:**

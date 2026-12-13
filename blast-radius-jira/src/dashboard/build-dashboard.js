@@ -1,14 +1,14 @@
 // @ts-check
 /**
- * The Blast Radius dashboard (Jira → Apps → Blast Radius): everything the page
+ * The Blast Radius dashboard (Jira, then Apps, then Blast Radius): everything the page
  * shows, computed from the registry, the stored PR records and the reminder
  * counts. Pure function, no Forge, no Jira calls; fully unit tested.
  *
- *   totals        → the tiles at the top
- *   pullRequests  → "Pull requests" tab: every checked PR, blocked ones first
- *   waiting       → "Waiting on teams" tab: who is holding up which PR, for how long
- *   apis          → "Dependency map" tab: per API, which teams use which operations
- *   activity      → "Activity" tab: what happened recently, newest first
+ *   totals: the tiles at the top
+ *   pullRequests: "Pull requests" tab: every checked PR, blocked ones first
+ *   waiting: "Waiting on teams" tab: who is holding up which PR, for how long
+ *   apis: "Dependency map" tab: per API, which teams use which operations
+ *   activity: "Activity" tab: what happened recently, newest first
  *
  * The Bitbucket app tells Blast Radius when a pull request is merged or
  * declined; closed PRs stay listed but no longer count as blocking. A PR that
@@ -36,12 +36,12 @@ export const CAUGHT_WINDOW_DAYS = 30;
 
 /**
  * @typedef {'blocked' | 'ready' | 'no_impact' | 'merged' | 'declined' | 'inactive'} PullRequestStatus
- *   blocked   – an affected team still has to acknowledge (or the change was too big to check)
- *   ready     – every affected team acknowledged
- *   no_impact – breaking changes, but no registered team uses those operations
- *   merged    – merged (see mergedBeforeAcknowledgement)
- *   declined  – declined: the changes will not ship
- *   inactive  – still open, but no activity for 14 days (probably abandoned)
+ *   blocked: an affected team still has to acknowledge (or the change was too big to check)
+ *   ready: every affected team acknowledged
+ *   no_impact: breaking changes, but no registered team uses those operations
+ *   merged: merged (see mergedBeforeAcknowledgement)
+ *   declined: declined: the changes will not ship
+ *   inactive: still open, but no activity for 14 days (probably abandoned)
  */
 
 /**
@@ -87,7 +87,7 @@ export const CAUGHT_WINDOW_DAYS = 30;
 /**
  * @typedef {Object} OperationUse
  * @property {string} operation         "GET /refunds/{refundId}"
- * @property {string[]} teams           Teams that use it, A–Z.
+ * @property {string[]} teams           Teams that use it, A to Z.
  * @property {OpenChange[]} openPullRequests Active PRs that break it, by PR number.
  */
 
@@ -104,7 +104,7 @@ export const CAUGHT_WINDOW_DAYS = 30;
  * @property {string} name
  * @property {string} repository
  * @property {string} providerProject
- * @property {string[]} teams           Every team that uses this API, A–Z.
+ * @property {string[]} teams           Every team that uses this API, A to Z.
  * @property {OperationUse[]} operations Most-used first.
  * @property {boolean} truncated        More operations than shown.
  */

@@ -26,7 +26,7 @@ You need a Jira Cloud site where you're an admin. Any plan works, including Free
 
 ### Step 2: Open Blast Radius
 
-1. In Jira, click the **⚙ gear** (top right).
+1. In Jira, click the **gear icon** (Settings, top right).
 2. Click **Apps**.
 3. In the left menu, click **Blast Radius**.
 
@@ -46,7 +46,7 @@ This adds a pretend **Payments API** and two pretend teams that use it: **Checko
 
 You'll see:
 
-- 🔴 **Sample PR #1 is blocked.**
+- **Sample PR #1 is blocked.**
 - Two new Jira work items: one for Checkout and one for Ledger.
 
 ### Step 5: Sign off as each team
@@ -60,11 +60,11 @@ You'll see:
 
 1. Go back to the **Try it** page.
 2. Click **Refresh**. The pull request is now **ready to merge**.
-3. Click **Merge**. ✅
+3. Click **Merge**.
 
 ### Step 7: See the overview
 
-In Jira's top menu, click **Apps → Blast Radius**. The dashboard shows blocked pull requests, which teams are still waiting, and who depends on which API.
+In Jira's top menu, click **Apps, then Blast Radius**. The dashboard shows blocked pull requests, which teams are still waiting, and who depends on which API.
 
 **That's the whole idea.** The next two parts are optional.
 
@@ -74,7 +74,7 @@ In Jira's top menu, click **Apps → Blast Radius**. The dashboard shows blocked
 
 *Needs a site with Rovo. If you don't see an **Ask Rovo** button, your site doesn't have it (the Free plan doesn't), so skip this part.*
 
-1. Repeat Steps 3–4 to get a blocked pull request.
+1. Repeat Steps 3 and 4 to get a blocked pull request.
 2. Click **Ask Rovo** and choose the **Blast Radius** agent.
 3. Type any of these:
    - `What do I need to acknowledge?`
@@ -91,7 +91,7 @@ A developer's AI coding assistant can ask Blast Radius **"what breaks if I chang
 
 1. Turn on the tools (org admins only):
    1. Go to **admin.atlassian.com** and open your site.
-   2. Open **Connected apps → Blast Radius → Tools**.
+   2. Open **Connected apps, then Blast Radius, then Tools**.
    3. Click **Enable tools**.
 2. Add Blast Radius to your MCP client. For example, in Claude Code run:
    ```
@@ -108,7 +108,7 @@ Only people can acknowledge. Coding agents can ask questions, but they can't sig
 
 This is the full product. Each step below is short.
 
-**Before you start:** you need a Bitbucket workspace that belongs to an organisation. Forge apps don't work in personal workspaces. To create a free one, go to **admin.atlassian.com**, choose your organisation, then **Apps → Atlassian apps → Bitbucket**.
+**Before you start:** you need a Bitbucket workspace that belongs to an organisation. Forge apps don't work in personal workspaces. To create a free one, go to **admin.atlassian.com**, choose your organisation, then **Apps, then Atlassian apps, then Bitbucket**.
 
 ### A. Create a repository
 
@@ -132,21 +132,21 @@ This is the full product. Each step below is short.
 
 ### D. Connect Bitbucket to Jira
 
-1. **In Jira:** Blast Radius → **Bitbucket connection** tab → **Create connection code** → **Copy**.
-2. **In Bitbucket:** ⚙ → **Workspace settings** → **Blast Radius** (under Forge Apps).
+1. **In Jira:** Blast Radius, then **Bitbucket connection** tab, then **Create connection code**, then **Copy**.
+2. **In Bitbucket:** the **gear icon**, then **Workspace settings**, then **Blast Radius** (under Forge Apps).
 3. Paste the code and click **Save and test**.
 
 You'll see **Connected**.
 
 ### E. Tell Blast Radius who uses the API
 
-1. **In Jira:** Blast Radius → **Find account IDs** tab. Find yourself and copy your **account ID**.
+1. **In Jira:** Blast Radius, then **Find account IDs** tab. Find yourself and copy your **account ID**.
 2. Open the **Import / export** tab.
 3. Paste the [sample registry](#sample-registry) from the end of this guide.
 4. Replace these placeholders:
-   - `<workspace>` → your Bitbucket workspace name;
-   - `<your account ID>` → the ID you copied (**2 places**);
-   - `KAN` → a space key from your site, only if you don't have a space called KAN.
+   - `<workspace>`: your Bitbucket workspace name;
+   - `<your account ID>`: the ID you copied (**2 places**);
+   - `KAN`: a space key from your site, only if you don't have a space called KAN.
 5. Click **Check**, then **Save**.
 
 ### F. Break the API
@@ -163,9 +163,9 @@ Within a minute, the pull request shows **Blast Radius: Did not pass**. Click it
 ### G. Sign off and pass
 
 1. In Jira, open each team's work item and click **Acknowledge**.
-2. In Bitbucket, click the **↻ Rerun** button next to Blast Radius.
+2. In Bitbucket, click the **Rerun** button next to Blast Radius.
 
-The check passes. ✅
+The check passes.
 
 ---
 
@@ -173,7 +173,7 @@ The check passes. ✅
 
 | You see | Do this |
 |---|---|
-| Blast Radius isn't under ⚙ → Apps | Refresh the page and wait a minute. |
+| Blast Radius isn't under the gear icon, then Apps | Refresh the page and wait a minute. |
 | No **Ask Rovo** button | Your site has no Rovo. Everything else still works. |
 | "Only … can acknowledge", with no name or the wrong name | The account ID in the registry is wrong. Fix it in **Import / export**. |
 | **Check** shows errors | A placeholder like `<your account ID>` is still in the text. |

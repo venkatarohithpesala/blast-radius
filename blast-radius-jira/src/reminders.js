@@ -1,6 +1,6 @@
 /**
  * Forge entry point for the daily reminders
- * (manifest: scheduledTrigger blast-reminders → function send-reminders → reminders.run).
+ * (manifest: scheduledTrigger blast-reminders, then function send-reminders, then reminders.run).
  *
  * This file only connects real Forge storage and Jira to the tested logic in
  * ./reminders/reminders.js. Keep it small.
