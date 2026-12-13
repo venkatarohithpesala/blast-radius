@@ -15,7 +15,7 @@ The video tells it as a short story. On Friday, the Payments team removes the `c
 
 The diff was never the hard part: tools can tell you a change is "breaking". The hard questions are **who** uses the part that changed, **whether they know**, and **whether they're ready**. Today the answer lives in someone's head, a stale wiki page or a Slack thread.
 
-A 17-company interview study on how microservice APIs evolve (arXiv 2311.08175) found that every participant deals with breaking changes. It named working out the impact and communicating the change as the hardest parts, and called for tools that automate impact analysis.
+A 2023 study interviewed 17 developers, architects and managers in 11 companies about how they evolve microservice APIs ([Lercher et al., "Microservice API Evolution in Practice: A Study on Strategies and Challenges"](https://arxiv.org/abs/2311.08175)). Among the main challenges, they named **change impact analysis** and **ineffective communication of changes**, and the authors call for tools that automate impact analysis. That is exactly the gap Blast Radius fills.
 
 The Codegeist theme is *build with context, ship with confidence*. For an API change, the context that matters is **who depends on you**. Blast Radius gives dev teams that context in the pull request, so they can ship with confidence.
 
